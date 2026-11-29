@@ -89,7 +89,7 @@ def _kelompok_pekerjaan(baris: list) -> list:
         d["manual"] |= r.get("harga_manual") is not None
         d["sumber"].add(sumber_volume(r))
         if r.get("elemen_id"):
-            d["elemen"].add(r["elemen_id"])
+            d["elemen"].add(r.get("kolom_grup") or r["elemen_id"])  # kolom dihitung per titik (kolom.py)
     kat = defaultdict(list)
     for d in per.values():
         kat[d["kategori"]].append(d)

@@ -94,7 +94,7 @@ def siapkan_konteks(elemen: list, parameter=None) -> Konteks:
         )
         e["rabat"] = rabat(e)
 
-    # Kolom yang dimodelkan per segmen (pedestal + kolom, kolom dipotong): fondasi turunan cukup satu per kolom
+    # Kolom yang dimodelkan per segmen (pedestal + kolom tiap lantai di satu titik): fondasi turunan cukup satu per kolom
     # fisik, pada segmen terbawah yang berada di lantai dasar. Objek ganda tidak mendapat fondasi.
     grup_kolom = {}
     for e in elemen:

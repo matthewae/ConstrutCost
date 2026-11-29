@@ -1,7 +1,7 @@
 """
 Kebutuhan biaya satu elemen yang dipilih di penampil 3D, beserta elemen yang ikut dibangun bersamanya.
 
-Kolom   : kolom terpilih + segmen kolom yang sama (pedestal / potongan) + fondasi di bawah kolom fisik itu
+Kolom   : kolom terpilih + segmen kolom di titik yang sama (pedestal, kolom lantai lain) + fondasi di bawah titik itu
           (footplate / sumuran / poer, relasi `info_fondasi`) + pekerjaan tanah yang dimodelkan tepat di bawah
           fondasi (lantai kerja, urugan pasir). Fondasi turunan (pilihan jenis fondasi / sumuran turunan) sudah
           menjadi baris kolom itu sendiri.
@@ -105,6 +105,9 @@ def elemen_terkait(gid: str, peta: dict, kotak: dict | None = None) -> list:
             if x.get("kolom_grup") == grup and g != gid:
                 peran = (x.get("info_kolom") or {}).get("peran")
                 tambah(g, "Pedestal (bagian kolom ini)" if peran == "pedestal" else "Segmen kolom yang sama")
+        # urutan bagian mengikuti tinggi: pedestal, kolom lantai 1, lantai 2, ...
+        segmen = sorted((i for i, (g, _p) in enumerate(hasil)), key=lambda i: (kotak.get(hasil[i][0]) or (0, 0, 0))[2])
+        hasil[:] = [hasil[i] for i in segmen]
         fondasi = [g for g, x in peta.items() if (x.get("info_fondasi") or {}).get("kolom") == grup]
         for g in fondasi:
             tambah(g, "Fondasi di bawah kolom")

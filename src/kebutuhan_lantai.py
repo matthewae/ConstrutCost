@@ -109,7 +109,7 @@ def struktur_per_tipe(baris: list) -> list:
         g = grup.setdefault(kunci, {"label": label, "urut": urut, "elemen": set(), "beton": 0.0, "bekisting": 0.0,
                                    "besi": 0.0, "biaya": 0.0, "mutu": {}})
         if r.get("elemen_id"):
-            g["elemen"].add(r.get("kolom_grup") or r["elemen_id"])  # pedestal + kolom = satu kolom
+            g["elemen"].add(r.get("kolom_grup") or r["elemen_id"])  # kolom per titik = satu kolom
         v = r["volume_pekerjaan"] or 0.0
         if kode.startswith(AWALAN_BETON):
             g["beton"] += v
@@ -652,23 +652,49 @@ def urutan_jenis(jenis: str):
     return (jenis == JENIS_TAMBAHAN, urut.index(jenis) if jenis in urut else len(urut), jenis)
 
 
+KATEGORI_FONDASI = ("Fondasi", "Tanah")  # fondasi kolom dihitung tersendiri, tidak digabung ke kolom per titik
+
+
 def kebutuhan_per_elemen(baris: list, komponen: dict) -> list:
     """Kebutuhan bahan setiap elemen IFC (mis. "Dinding A": bata, semen, pasir, acian, cat dasar, ...),
-    urut lantai, jenis elemen (fondasi → atap), lalu nama elemen. Item tambahan tanpa elemen dikumpulkan dalam satu kelompok.
+    urut lantai, jenis elemen (fondasi → atap), lalu nama elemen. Kolom dibaca per titik: semua segmennya
+    (pedestal + kolom tiap lantai) menjadi satu entri. Item tambahan tanpa elemen dikumpulkan dalam satu kelompok.
     Return [{'lantai', 'elemen', 'kelas', 'jenis', 'pekerjaan': [{'nama', 'volume', 'satuan', 'jumlah'}],
              'bahan': [...kebutuhan_sumber_daya bahan...], 'oh', 'total'}]."""
     urut_lantai = {nama: i for i, nama in enumerate(daftar_lantai(baris))}
+    # kolom per titik (kolom.py): pedestal + kolom semua lantai di satu titik = satu entri, di lantai segmen wakilnya.
+    # Baris fondasi / pekerjaan tanah yang menempel pada segmen kolom (fondasi turunan) tidak digabung: tetap entri
+    # elemen itu sendiri.
+    wakil = {r["global_id"]: r for r in baris
+             if r.get("kelas") == "COLUMN" and r.get("global_id") and r.get("global_id") == r.get("kolom_grup")}
     grup = {}
     for r in baris:
         kunci = r.get("elemen_id") or 0
+        titik = (r.get("kolom_grup") if r.get("kelas") == "COLUMN" and r.get("elemen_id")
+                 and r.get("kategori") not in KATEGORI_FONDASI else None)
+        fondasi_kolom = r.get("kelas") == "COLUMN" and r.get("kategori") in KATEGORI_FONDASI and r.get("kolom_grup")
+        if titik:
+            kunci = ("titik", titik)
+        elif fondasi_kolom:
+            kunci = ("fondasi", kunci)
+        w = wakil.get(titik, r) if titik else r
         g = grup.setdefault(kunci, {
-            "lantai": r.get("lantai") or TANPA_LANTAI,
-            "elemen": r.get("nama_elemen") or ("Item tambahan (tanpa elemen model)" if not kunci else f"Elemen {kunci}"),
-            "kelas": r.get("kelas") or "", "jenis": jenis_elemen(r), "baris": [],
+            "lantai": w.get("lantai") or TANPA_LANTAI,
+            "elemen": (w.get("nama_elemen") or ("Item tambahan (tanpa elemen model)" if not kunci else f"Elemen {kunci}"))
+            + (" — fondasi kolom" if fondasi_kolom else ""),
+            "kelas": "FOOTING" if fondasi_kolom else r.get("kelas") or "",
+            "jenis": jenis_elemen({"elemen_id": 1, "kelas": "FOOTING"}) if fondasi_kolom else jenis_elemen(r),
+            "baris": [], "segmen": {},
         })
         g["baris"].append(r)
+        if titik:
+            g["segmen"][r["elemen_id"]] = r.get("lantai") or TANPA_LANTAI
     hasil = []
     for g in grup.values():
+        if len(g["segmen"]) > 1:
+            lantai = sorted(set(g["segmen"].values()), key=lambda x: urut_lantai.get(x, len(urut_lantai)))
+            rentang = lantai[0] if len(lantai) == 1 else f"{lantai[0]} s.d. {lantai[-1]}"
+            g["elemen"] += f" — kolom per titik, {len(g['segmen'])} segmen ({rentang})"
         pek = {}
         for r in g["baris"]:
             p = pek.setdefault(r["nama_pekerjaan"], {"nama": r["nama_pekerjaan"], "volume": 0.0,

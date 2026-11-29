@@ -20,7 +20,7 @@ Elemen struktur dikelompokkan menjadi **tipe** berdasarkan penampangnya, seperti
 | Fondasi telapak | F1, ... | tebal | Fondasi Telapak F1 (t = 25 cm) |
 
 Kode diberikan berurutan dari penampang terbesar. Jumlah "— n buah" pada tipe kolom menghitung **kolom fisik**:
-pedestal dan kolom di atasnya (dua IfcColumn) adalah satu buah (`src/kolom.py`). Model IFC arsitektur umumnya tidak memuat `IfcReinforcingBar`,
+kolom dibaca per titik, sehingga pedestal dan kolom semua lantai di satu titik adalah satu buah (`src/kolom.py`). Model IFC arsitektur umumnya tidak memuat `IfcReinforcingBar`,
 sehingga konfigurasi tulangan diambil dari tipe. Setiap tipe baru mendapat **konfigurasi bawaan**, yang bisa
 diubah di menu **Tipe Penulangan**. Konfigurasi yang sudah diubah tetap dipakai saat *Hitung Ulang dari IFC*.
 
@@ -44,8 +44,8 @@ Selimut beton mengikuti SNI 2847:2019 Tabel 20.6.1.3.1: kolom, balok, dan sloof 
 ```
 W_m      = π d² / 4 × 7850 × 10⁻⁶                              kg/m'   (2.30 – 2.31)
 Utama    : L_eff = L + 2 × 12d (+ 40d tiap sambungan 12 m)                (2.32)
-           kolom per segmen (pedestal + kolom): kait 12d hanya di ujung bebas,
-           sambungan antarsegmen = 1 × 40d (dihitung pada segmen atas)
+           kolom per titik (pedestal + kolom tiap lantai): kait 12d hanya di ujung bawah dan atas,
+           sambungan antarsegmen / antarlantai = 1 × 40d (dihitung pada segmen atas)
            W = n × L_eff × W_m × 1,05                                      (2.33)
 Sengkang : n = L / s + 1 (segmen atas kolom bersegmen: L / s);  p = 2(b − 2c) + 2(h − 2c) + 2 × max(6d, 75 mm)
            W = n × p × W_m × 1,05

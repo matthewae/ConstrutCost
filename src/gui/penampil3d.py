@@ -1540,8 +1540,9 @@ class Penampil3D(QWidget):
             pesan = (f"Besi beton elemen ini: {self._besi[self._pilih_besi].n_batang} batang dimodelkan "
                      "(IfcReinforcingBar). Baris pembesiannya ada di tahap Pekerjaan Beton / Fondasi di bawah.")
         elif info.get("kolom_grup") and (info.get("info_kolom") or {}).get("n", 1) > 1:
-            pesan = ("Kolom ini tersusun dari beberapa objek IFC (mis. pedestal + kolom) dan dihitung sebagai satu "
-                     "kolom fisik.")
+            pesan = ("Kolom ini tersusun dari beberapa objek IFC (pedestal dan kolom tiap lantai di titik yang sama) "
+                     "dan dihitung sebagai satu kolom per titik, dari atas fondasi sampai lantai teratas. Fondasinya "
+                     "tetap dihitung tersendiri.")
         self.panel.tampilkan(data, self._opsi_harga(), self._termasuk_terkait, pesan)
 
     @staticmethod

@@ -292,7 +292,7 @@ def _rumus_wm(d: float) -> str:
 def _linier(kelompok, b, h, L, p: Penulangan, sambung_bawah: bool = False, sambung_atas: bool = False) -> list:
     out = []
     # tulangan utama (Rumus 2.32 - 2.33). Kait standar hanya di ujung bebas; di sambungan dengan segmen
-    # bawah (pedestal / potongan kolom) tulangan menerus dengan satu lewatan 40d.
+    # bawah (pedestal / kolom lantai di bawahnya) tulangan menerus dengan satu lewatan 40d.
     d = p.d_utama
     n_kait = 2 - int(sambung_bawah) - int(sambung_atas)
     kait = n_kait * KAIT_UTAMA * d / 1000
@@ -410,7 +410,7 @@ def hitung(e: dict, penulangan: Penulangan | None = None, batas_kemiringan_dak: 
 
 def _sambungan(e: dict) -> tuple:
     """(menyambung ke segmen bawah, menyambung ke segmen atas) untuk kolom yang dimodelkan per segmen
-    (pedestal + kolom, kolom yang dipotong): di sambungan tulangan menerus dengan lewatan, tanpa kait."""
+    (pedestal + kolom tiap lantai di satu titik): di sambungan tulangan menerus dengan lewatan, tanpa kait."""
     info = e.get("info_kolom") or {}
     if e.get("kelas") != "COLUMN" or info.get("duplikat") or (info.get("n") or 1) < 2:
         return False, False

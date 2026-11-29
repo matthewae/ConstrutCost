@@ -439,7 +439,7 @@ def _volume_rabat(e, p):
 
 
 def _kolom_struktur(e, k, p):
-    # satu fondasi turunan per kolom fisik (pedestal + kolom di atasnya = satu kolom, lihat konteks)
+    # satu fondasi turunan per kolom fisik (kolom per titik, lihat konteks); fondasi tidak digabung ke kolom
     return kolom_struktur(e) and e.get("fondasi_kolom", True)
 
 

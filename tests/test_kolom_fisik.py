@@ -57,13 +57,70 @@ def test_pedestal_dan_kolom_di_atasnya_satu_kolom():
     assert "2 kolom struktur utama" in teks_ringkasan(r) and "Pedestal PD-1 30x30 A1 + Kolom KA" in teks_ringkasan(r)
 
 
-def test_kolom_lantai_1_dan_2_tetap_dua_kolom_tetapi_potongan_satu_lantai_digabung():
+def test_kolom_dibaca_per_titik_lantai_1_dan_2_satu_kolom_dan_potongan_satu_lantai_digabung():
     seg = [_seg("L1", 2, 2, 0.0, 3.5), _seg("L2", 2, 2, 3.5, 7.0, lantai="Lantai 2"),
            _seg("P-bawah", 8, 2, 0.0, 1.5), _seg("P-atas", 8, 2, 1.5, 3.5)]  # dipotong saat pemodelan
     h = analisis(seg, DINDING, elev_dasar=0.0)
-    assert h.ringkasan["fisik"] == 3
-    assert h.info["L1"]["grup"] != h.info["L2"]["grup"]  # volume kolom diukur per lantai
+    assert h.ringkasan["fisik"] == 2
+    assert h.info["L1"]["grup"] == h.info["L2"]["grup"] == "L1"  # satu titik = satu kolom, wakil = lantai 1
+    assert (h.info["L1"]["urut"], h.info["L2"]["urut"], h.info["L2"]["n"]) == (1, 2, 2)
+    assert h.info["L1"]["menerus"] and not h.info["P-bawah"]["menerus"]
     assert h.info["P-bawah"]["grup"] == h.info["P-atas"]["grup"]
+
+
+def _gedung_3_lantai(celah_balok=0.0):
+    """10 titik kolom (5 x 2, bentang 4 m), tiap titik 4 objek IfcColumn: fondasi -> lt1 (pedestal), lt1 -> lt2,
+    lt2 -> lt3, lt3 -> atap. celah_balok: kolom berhenti di bawah balok (zona balok tidak dimodelkan sebagai kolom)."""
+    seg = []
+    for i in range(5):
+        for j in range(2):
+            g = f"{'ABCDE'[i]}{j + 1}"
+            x, y = 4.0 * i, 6.0 * j
+            seg.append(_seg(f"{g}-F", x, y, -1.5, 0.0, lantai="00 Fondasi", nama=f"Kolom K1 Fondasi-Lt1 {g}"))
+            for k, (z0, z1) in enumerate(((0.0, 4.0), (4.0, 8.0), (8.0, 12.0)), 1):
+                seg.append(_seg(f"{g}-L{k}", x, y, z0 + (celah_balok if k > 1 else 0), z1, lantai=f"Lantai {k}",
+                                nama=f"Kolom K1 Lt.{k} {g}"))
+    dinding = {f"Lantai {k}": [(-0.1, -0.1, 4 * (k - 1), 16.1, 0.1, 4 * k), (-0.1, 5.9, 4 * (k - 1), 16.1, 6.1, 4 * k),
+                                (-0.1, -0.1, 4 * (k - 1), 0.1, 6.1, 4 * k), (15.9, -0.1, 4 * (k - 1), 16.1, 6.1, 4 * k)]
+               for k in (1, 2, 3)}
+    return seg, dinding
+
+
+@pytest.mark.parametrize("celah_balok", [0.0, 0.6])
+def test_gedung_3_lantai_10_titik_dibaca_10_kolom_bukan_40(celah_balok):
+    seg, dinding = _gedung_3_lantai(celah_balok)
+    h = analisis(seg, dinding, elev_dasar=0.0)
+    r = h.ringkasan
+    assert r["objek"] == 40 and r["fisik"] == 10 and r["digabung"] == 30
+    assert r["per_fungsi"][FUNGSI_UTAMA] == 10
+    a1 = [h.info[f"A1-{s}"] for s in ("F", "L1", "L2", "L3")]
+    assert {x["grup"] for x in a1} == {"A1-L1"} and [x["urut"] for x in a1] == [1, 2, 3, 4]
+    assert a1[0]["peran"] == "pedestal" and all(x["peran"] == "kolom" for x in a1[1:])
+    assert "10 kolom struktur utama" in teks_ringkasan(r) and "digabung menjadi kolom per titik" in teks_ringkasan(r)
+
+
+def test_gedung_3_lantai_fondasi_tetap_satu_per_titik_dan_besi_menerus():
+    seg, dinding = _gedung_3_lantai()
+    h = analisis(seg, dinding, elev_dasar=0.0)
+    elemen = []
+    for s in seg:
+        lantai = s.lantai
+        elev = {"00 Fondasi": -1.5, "Lantai 1": 0.0, "Lantai 2": 4.0, "Lantai 3": 8.0}[lantai]
+        elemen.append(_kolom(s.gid, h.info[s.gid], lantai=lantai, elevasi_lantai=elev, tinggi=s.tinggi,
+                             volume=0.09 * s.tinggi))
+    _, keluaran, _ = proses_semua(elemen, P)
+    kode = {e["global_id"]: {x.kode for x in hasil} for e, hasil in keluaran}
+    fondasi = [g for g, k in kode.items() if "BTN.SUMURAN" in k]
+    # fondasi tidak ikut digabung: tetap satu per titik, pada segmen di lantai dasar (seperti sebelumnya)
+    assert len(fondasi) == 10 and all(g.endswith("-L1") for g in fondasi)
+    assert all("BTN.KOLOM" in kode[f"A1-L{k}"] for k in (1, 2, 3))  # volume kolom tetap per segmen / lantai
+    # besi utama menerus: kait hanya di ujung bawah (pedestal) dan ujung atas (lantai 3), lewatan di tiap sambungan
+    p = Penulangan("KOLOM", 8, 13, d_sengkang=8, jarak_sengkang=0.15, selimut=0.04)
+    d, wm = 0.013, berat_per_m(13)
+    lt2 = next(e for e in elemen if e["global_id"] == "A1-L2")
+    lt3 = next(e for e in elemen if e["global_id"] == "A1-L3")
+    assert hitung(lt2, p)[0].berat == pytest.approx(8 * (4.0 + LEWATAN * d) * wm * 1.05)  # tanpa kait
+    assert hitung(lt3, p)[0].berat == pytest.approx(8 * (4.0 + KAIT_UTAMA * d + LEWATAN * d) * wm * 1.05)
 
 
 def test_kolom_tertanam_di_pedestal_digabung_dan_tumpangnya_dilaporkan():
@@ -103,7 +160,7 @@ def test_kolom_menerus_antarlantai_tetap_kolom_utama():
     h = analisis(seg, dinding, elev_dasar=0.0)
     f = {g: v["fungsi"] for g, v in h.info.items()}
     assert f["D1-L1"] == f["D1-L2"] == f["D3-L1"] == f["D3-L2"] == FUNGSI_UTAMA
-    assert h.info["D1-L1"]["menerus"] and h.info["D1-L1"]["grup"] != h.info["D1-L2"]["grup"]
+    assert h.info["D1-L1"]["menerus"] and h.info["D1-L1"]["grup"] == h.info["D1-L2"]["grup"]  # satu titik
     assert f["CP"] == f["TAMAN"] == FUNGSI_KANOPI
 
 
@@ -278,7 +335,7 @@ def test_dialog_import_menampilkan_kolom_per_fungsi(app, tmp_path):
     assert baris["Kolom struktur utama"] == 4 and baris["Kolom sekunder (kanopi / carport / teras / taman)"] == 2
     assert not any(k == "Kolom" for k in baris)  # tidak ada lagi "12 kolom"
     teks = " ".join(w.text() for w in d.findChildren(QLabel))
-    assert "12 objek IfcColumn: 6 segmen kolom (pedestal / potongan kolom) digabung" in teks
+    assert "12 objek IfcColumn: 6 segmen kolom (pedestal / kolom per lantai) digabung menjadi kolom per titik" in teks
     d.close()
     d.deleteLater()
 
@@ -301,3 +358,44 @@ def test_estimasi_tipe_kolom_dihitung_per_kolom_fisik(db_sementara, tmp_path):
     conn.close()
     el = ambil_elemen(eid)
     assert el["info_kolom"]["peran"] == "pedestal" and el["kolom_grup"] == el["info_kolom"]["grup"]
+
+
+def test_export_membaca_kolom_per_titik_dan_fondasi_kolom_terpisah():
+    """Sheet Rekap_Volume (Jml Elemen) dan Kebutuhan per Elemen: 2 titik x (pedestal + 3 lantai) = 2 kolom, bukan 8;
+    baris fondasi turunan yang menempel pada segmen kolom tetap entri fondasi sendiri."""
+    from export_rab import _kelompok_pekerjaan
+    from kebutuhan_lantai import kebutuhan_per_elemen
+
+    elev = {"00 Fondasi": -1.5, "Lantai 1": 0.0, "Lantai 2": 4.0, "Lantai 3": 8.0}
+    baris, eid = [], 0
+    for titik in ("A1", "B1"):
+        for k, lantai in enumerate(elev):
+            eid += 1
+            gid = f"{titik}-{k}"
+            dasar = dict(elemen_id=eid, global_id=gid, kolom_grup=f"{titik}-1", kelas="COLUMN", lantai=lantai,
+                         elevasi_lantai=elev[lantai], nama_elemen=f"Kolom K1 {lantai} {titik}", harga_manual=None,
+                         sumber_dimensi=None, item_tambahan=0, diameter=None)
+            baris.append({**dasar, "pekerjaan_id": 1, "kode_ahsp": "BTN.KOLOM", "kategori": "Beton",
+                          "nama_pekerjaan": "Beton Kolom", "satuan": "m3", "volume_pekerjaan": 0.36,
+                          "subtotal_biaya": 400_000.0})
+            if lantai == "Lantai 1":  # footplate turunan menempel pada segmen kolom lantai dasar
+                baris.append({**dasar, "pekerjaan_id": 2, "kode_ahsp": "BTN.FONDASI", "kategori": "Fondasi",
+                              "nama_pekerjaan": "Beton Fondasi Telapak", "satuan": "m3", "volume_pekerjaan": 0.5,
+                              "subtotal_biaya": 600_000.0})
+    jml = {it["nama"]: len(it["elemen"]) for _k, items in _kelompok_pekerjaan(baris) for it in items}
+    assert jml == {"Beton Kolom": 2, "Beton Fondasi Telapak": 2}
+    per = kebutuhan_per_elemen(baris, {})
+    kolom = [e for e in per if e["jenis"] == "Kolom"]
+    fondasi = [e for e in per if e["kelas"] == "FOOTING"]
+    assert len(kolom) == 2 and len(fondasi) == 2
+    assert kolom[0]["lantai"] == "Lantai 1" and "kolom per titik, 4 segmen (00 Fondasi s.d. Lantai 3)" in kolom[0]["elemen"]
+    assert kolom[0]["total"] == pytest.approx(4 * 400_000) and fondasi[0]["total"] == pytest.approx(600_000)
+    assert sum(e["total"] for e in per) == pytest.approx(sum(r["subtotal_biaya"] for r in baris))
+
+
+def test_kolom_praktis_tiap_lantai_satu_titik_tetap_praktis():
+    seg = [_seg("KP-L1", 5, 0, 0.0, 3.2, sisi=0.13, nama="Kolom Praktis 13x13 L1"),  # berhenti di bawah ring balok
+           _seg("KP-L2", 5, 0, 3.5, 6.7, sisi=0.13, lantai="Lantai 2", nama="Kolom Praktis 13x13 L2")]
+    h = analisis(seg, DINDING, elev_dasar=0.0)
+    assert h.ringkasan["fisik"] == 1 and h.info["KP-L2"]["grup"] == "KP-L1"
+    assert h.info["KP-L1"]["fungsi"] == FUNGSI_PRAKTIS

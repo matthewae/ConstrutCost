@@ -75,16 +75,42 @@ dengan hasil aplikasi. Yang salah adalah **jumlah kolom** dan pengelompokan tipe
 
 | Masalah | Koreksi | Kode |
 |---|---|---|
-| Satu kolom yang dimodelkan per segmen dihitung beberapa kolom | Segmen yang bertumpuk vertikal digabung menjadi **satu kolom fisik** bila: posisi denah sama, penampang saling menutup ≥ 50%, celah ≤ 10 cm, **dan** segmen bawahnya pedestal (puncaknya ≤ peil lantai dasar + 15 cm, atau bernama pedestal/stek) atau keduanya di lantai yang sama. Kolom lantai 1 dan lantai 2 tetap dua kolom, karena volume kolom diukur per lantai. Volume, bekisting, dan besi tetap dihitung per segmen | `kolom.py`, `ifc_reader.py` |
+| Satu kolom yang dimodelkan per segmen dihitung beberapa kolom | Segmen yang bertumpuk vertikal digabung menjadi **satu kolom fisik** bila posisi denah sama dan penampang saling menutup ≥ 50%. Sejak pembaruan "kolom per titik" (lihat bagian berikutnya), syarat lantai tidak dipakai lagi: pedestal dan kolom semua lantai di satu titik = satu kolom. Volume, bekisting, dan besi tetap dihitung per segmen | `kolom.py`, `ifc_reader.py` |
 | Kolom kanopi/carport ikut dihitung sebagai kolom utama | **Fungsi kolom** per kolom fisik: *arsitektur* (LoadBearing = FALSE, atau nama dekoratif/ornamen/pilaster); *kanopi/carport/teras* (nama kanopi/carport/teras/pergola/gazebo, atau berdiri di luar selubung dinding lantainya > 30 cm); *praktis* (beton sisi ≤ 15 cm); selain itu *struktur utama*. Kolom kanopi dan arsitektur mendapat tipe penulangan sendiri (Kolom Sekunder C1, Kolom Arsitektur A1) | `kolom.py`, `rules/penulangan.py` |
 | Dua IfcColumn menempati ruang yang sama (kolom arsitektur pembungkus, objek tersalin) | **Objek ganda** (tumpang tindih ≥ 50% penampang dan tinggi): volume dihitung sekali pada kolom yang memikul beban; yang lain tidak dihitung beton/besi/bekisting dan dilaporkan | `kolom.py`, `rules/sifat.py` |
 | Fondasi sumuran turunan berpotensi dihitung untuk setiap segmen | Fondasi turunan **satu per kolom fisik**, pada segmen terbawah di lantai dasar. Kolom arsitektur tidak mendapat fondasi turunan | `rules/konteks.py`, `rules/definitions.py` |
 | Tulangan tipe per segmen menambah kait di sambungan pedestal–kolom | Kait standar 12d hanya di ujung bebas. Di sambungan, tulangan menerus dengan satu **lewatan 40d** (pada segmen atas), dan sengkang di sambungan dihitung sekali | `rules/penulangan.py` |
 
 Dialog Konfirmasi Import kini menampilkan *16 kolom struktur utama* dan *2 kolom sekunder (kanopi / carport / teras / taman)*,
-dengan catatan "36 objek IfcColumn: 18 segmen (pedestal / potongan kolom) digabung dengan kolom di atasnya".
+dengan catatan "36 objek IfcColumn: 18 segmen (pedestal / kolom per lantai) digabung menjadi kolom per titik".
 Tipe penulangan menjadi *Kolom K1 (30/30) — 16 buah* dan *Kolom Sekunder C1 (30/30) — 2 buah*.
 Biaya langsung model ini tidak berubah (Rp 831.615.420), karena tulangannya dari model dan volumenya tidak dobel.
+
+### Kolom dibaca per titik pada gedung bertingkat
+
+Sebelumnya kolom lantai 1, lantai 2, dan seterusnya dihitung sebagai kolom terpisah (praktik RAB per lantai). Pada
+gedung 3 lantai dengan 10 titik kolom yang dimodelkan per lantai (fondasi → lt1, lt1 → lt2, lt2 → lt3, lt3 → atap),
+aplikasi membaca 30–40 kolom. Atas permintaan pembimbing, kolom kini **dibaca per titik**: semua IfcColumn yang
+bertumpuk di titik yang sama, dari pedestal di atas fondasi sampai lantai teratas, adalah **satu kolom**.
+
+| Aturan | Isi |
+|---|---|
+| Satu titik | Penampang saling menutup ≥ 50% (kolom yang mengecil ke atas tetap satu titik), celah vertikal antarsegmen ≤ 1,0 m (zona balok/pelat yang tidak dimodelkan sebagai kolom), apa pun IfcBuildingStorey-nya |
+| Yang digabung | Jumlah kolom (dialog Konfirmasi Import, peringatan), tipe "Kolom K1 — n buah" (Tipe Penulangan, RAB Rinci), Jml Elemen di sheet *Rekap_Volume*, entri sheet *Kebutuhan per Elemen* (satu entri per titik, "kolom per titik, 4 segmen (00 FONDASI s.d. 03 LANTAI 3)"), dan panel Model 3D (klik satu segmen = seluruh kolom di titik itu) |
+| Yang tetap per segmen / lantai | Volume beton, bekisting, dan besi; rekap per lantai; tab Per Elemen (Ubah Dimensi dan ganti bahan tetap per objek); sheet *Detail_Elemen* dan *BBS* (penelusuran per objek IFC / GlobalId) |
+| Fondasi | **Tidak digabung** ke kolom. Fondasi setempat (dimodelkan atau turunan footplate/sumuran/cakar ayam) tetap satu per titik dan tetap entri fondasi sendiri |
+| Besi tulangan tipe | Tulangan utama menerus sepanjang titik: kait 12d hanya di ujung bawah dan ujung atas, lewatan 40d di setiap sambungan antarlantai. Tulangan dari IfcReinforcingBar tidak berubah |
+| Fungsi kolom | Titik yang memuat segmen di dua lantai atau lebih tetap kolom struktur utama |
+
+Hasil pada model uji (biaya langsung dan total **tidak berubah**, karena volume tetap per segmen dan tulangan dari model):
+
+| Model | Objek IfcColumn | Kolom sebelum | Kolom per titik | Tipe kolom |
+|---|---|---|---|---|
+| Tipe 120 1 lantai | 36 | 18 | 18 (16 utama + 2 sekunder) | K1 — 16 buah, C1 — 2 buah |
+| Tipe 120 2 lantai Courtyard | 50 | 31 | 19 (17 utama + 2 sekunder) | K1 — 17 buah, C1 — 2 buah |
+| Tipe 120 3 lantai Modern Tropis | 54 | 39 | 15 (12 utama + 3 sekunder) | K1 — 12 buah, C1 — 3 buah |
+
+Proyek yang dibuat sebelum pembaruan ini perlu **Hitung Ulang dari File IFC** agar pengelompokan baru dipakai.
 
 ### Sumuran, bekisting balok, kolom menerus antarlantai (Tipe 120 2 & 3 lantai)
 

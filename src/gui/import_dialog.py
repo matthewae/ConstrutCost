@@ -112,7 +112,8 @@ class RingkasanImportDialog(QDialog):
 
         urut = [k for k in ElementType if k in info.jumlah_per_kelas]
         # baris tabel: (label, entitas IFC, jumlah). Kolom dipecah per fungsi (kolom.py): kolom struktur utama,
-        # kolom kanopi/carport, kolom praktis, kolom arsitektur; pedestal + kolom di atasnya = satu kolom.
+        # kolom kanopi/carport, kolom praktis, kolom arsitektur; kolom dihitung per titik (pedestal sampai lantai
+        # teratas = satu kolom).
         rk = getattr(info, "ringkasan_kolom", None) or {}
         baris_tabel = []
         for kelas in urut:
@@ -151,8 +152,8 @@ class RingkasanImportDialog(QDialog):
         if rk.get("digabung") or rk.get("duplikat") or rk.get("tumpang"):
             catatan = []
             if rk.get("digabung"):
-                catatan.append(f"{rk['digabung']} segmen kolom (pedestal / potongan kolom) digabung dengan kolom di "
-                               f"atasnya, mis. {rk['contoh_gabung'][0]}")
+                catatan.append(f"{rk['digabung']} segmen kolom (pedestal / kolom per lantai) digabung menjadi kolom "
+                               f"per titik, mis. {rk['contoh_gabung'][0]}")
             if rk.get("duplikat"):
                 catatan.append(f"{rk['duplikat']} objek kolom ganda tidak dihitung ulang, mis. {rk['contoh_duplikat'][0]}")
             if rk.get("tumpang"):

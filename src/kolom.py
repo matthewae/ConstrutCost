@@ -1,14 +1,17 @@
 """
 Kolom fisik dan fungsi kolom (KF-2): satu kolom di lapangan sering dimodelkan sebagai beberapa IfcColumn.
 
-1. Penggabungan segmen (kolom fisik)
-   Dua IfcColumn yang bertumpuk vertikal (posisi denah sama, penampang saling menutup >= 50%, celah
-   vertikal <= 10 cm) adalah satu kolom bila:
-   - segmen bawah adalah pedestal / stek kolom (seluruhnya di bawah peil lantai dasar + 15 cm), atau
-   - keduanya berada di lantai (IfcBuildingStorey) yang sama (kolom dipotong saat pemodelan).
-   Kolom lantai 1 dan lantai 2 tetap dua kolom: volume kolom diukur per lantai (praktik RAB).
-   Volume, bekisting, dan besi tetap dihitung per segmen (tidak ada yang hilang); yang digabung adalah
-   penghitungan jumlah kolom, tipe "— n buah", dan fondasi turunan (satu per kolom fisik).
+1. Penggabungan segmen (kolom fisik = kolom per titik)
+   Semua IfcColumn yang bertumpuk vertikal di titik yang sama (posisi denah sama, penampang saling menutup
+   >= 50%, celah vertikal <= 1,0 m untuk zona balok/pelat di sambungan antarlantai) adalah SATU kolom, dari
+   pedestal / stek kolom di atas fondasi sampai lantai teratas, apa pun lantai (IfcBuildingStorey)-nya. Gedung
+   3 lantai dengan 10 titik kolom = 10 kolom, bukan 30 atau 40 segmen per lantai (permintaan pembimbing: kolom
+   dibaca per titik, menerus dari fondasi sampai paling atas sebagai satu kesatuan).
+   Volume, bekisting, dan besi tetap dihitung per segmen dan tetap tercatat di lantainya masing-masing (rekap
+   per lantai tidak berubah, tidak ada yang hilang); yang digabung adalah penghitungan jumlah kolom, tipe
+   "— n buah", rincian per elemen, dan sambungan besi (lewatan antarsegmen, kait hanya di ujung bawah dan atas).
+   Fondasi TIDAK digabung ke kolom: fondasi setempat (dimodelkan atau turunan) tetap dihitung sendiri, satu per
+   titik kolom.
 
 2. Objek ganda
    Dua IfcColumn di lantai yang sama yang menempati ruang yang sama (tumpang tindih >= 50% denah dan tinggi), mis. kolom
@@ -18,11 +21,12 @@ Kolom fisik dan fungsi kolom (KF-2): satu kolom di lapangan sering dimodelkan se
 3. Fungsi kolom (per kolom fisik), diperiksa berurutan
    - arsitektur : Pset_ColumnCommon.LoadBearing = FALSE, atau nama/tipe menyebut dekoratif/ornamen/
                   arsitektur/pilaster (tidak memikul struktur utama, hanya memperindah desain);
-   - utama      : kolom yang menerus antarlantai (ada kolom tepat di atas/bawahnya di lantai lain) selalu
+   - praktis    : beton dengan sisi terkecil <= 15 cm (kolom praktis di dalam pasangan dinding), juga bila ada di
+                  setiap lantai pada titik yang sama;
+   - utama      : kolom yang menerus antarlantai (titiknya memuat segmen di dua lantai atau lebih) selalu
                   kolom struktur utama: ia memikul lantai di atasnya, apa pun namanya;
    - kanopi     : kolom sekunder: nama/tipe menyebut kanopi/carport/teras/pergola/gazebo/selasar/taman/pagar,
                   atau berdiri di luar selubung bangunan (selubung dinding semua lantai dan kolom menerus);
-   - praktis    : beton dengan sisi terkecil <= 15 cm (kolom praktis di dalam pasangan dinding);
    - utama      : selain itu, kolom struktur utama (portal bangunan).
 """
 
@@ -40,7 +44,7 @@ LABEL_FUNGSI = {
     FUNGSI_ARSITEKTUR: "Kolom arsitektur (non-struktural)",
 }
 
-TOL_CELAH = 0.10  # m, celah / tumpang vertikal antar-segmen yang masih dianggap menyambung
+TOL_CELAH_TITIK = 1.0  # m, celah antar-segmen di titik yang sama (zona balok / pelat di sambungan antarlantai)
 TOL_PEDESTAL = 0.15  # m, puncak pedestal <= peil lantai dasar + toleransi ini
 TOL_SELUBUNG = 0.30  # m, kolom di luar selubung dinding lebih dari ini = berdiri di luar bangunan
 TUTUP_MIN = 0.5  # porsi penampang yang saling menutup
@@ -192,8 +196,9 @@ def analisis(segmen: list, dinding: dict | None = None, elev_dasar: float | None
             t = _tumpang_tinggi(a, b)
             if _tutup_denah(a, b) >= TUTUP_MIN and t > 0 and t >= 0.5 * min(a.tinggi, b.tinggi):
                 duplikat[j] = i
-    # segmen bertumpuk -> satu kolom fisik. Segmen atas boleh tertanam sebagian di segmen bawah (tumpang tindih
-    # di bawah batas objek ganda): digabung, dan volume tumpang tindihnya dilaporkan karena terhitung dua kali.
+    # segmen bertumpuk di titik yang sama -> satu kolom fisik (kolom per titik), dari pedestal sampai lantai teratas.
+    # Segmen atas boleh tertanam sebagian di segmen bawah (tumpang tindih di bawah batas objek ganda): digabung, dan
+    # volume tumpang tindihnya dilaporkan karena terhitung dua kali.
     aktif = [i for i in range(n) if i not in duplikat]
     aktif.sort(key=lambda i: segmen[i].kotak[2])
     tumpang = []
@@ -202,30 +207,26 @@ def analisis(segmen: list, dinding: dict | None = None, elev_dasar: float | None
         for j in aktif[x + 1:]:
             b = segmen[j]
             celah = b.kotak[2] - a.kotak[5]
-            if celah > TOL_CELAH or b.kotak[5] <= a.kotak[5] or _tutup_denah(a, b) < TUTUP_MIN:
+            if celah > TOL_CELAH_TITIK or b.kotak[5] <= a.kotak[5] or _tutup_denah(a, b) < TUTUP_MIN:
                 continue
-            if _bawah_tanah(a, elev_dasar) or a.lantai == b.lantai:  # lantai None = model tanpa IfcBuildingStorey
-                induk[akar(j)] = akar(i)
-                if celah < -0.02:
-                    dx = min(a.kotak[3], b.kotak[3]) - max(a.kotak[0], b.kotak[0])
-                    dy = min(a.kotak[4], b.kotak[4]) - max(a.kotak[1], b.kotak[1])
-                    tumpang.append((f"{a.nama} / {b.nama}", dx * dy * -celah))
+            induk[akar(j)] = akar(i)
+            if celah < -0.02:
+                dx = min(a.kotak[3], b.kotak[3]) - max(a.kotak[0], b.kotak[0])
+                dy = min(a.kotak[4], b.kotak[4]) - max(a.kotak[1], b.kotak[1])
+                tumpang.append((f"{a.nama} / {b.nama}", dx * dy * -celah))
 
     grup = {}
     for i in aktif:
         grup.setdefault(akar(i), []).append(i)
 
-    # kolom menerus antarlantai: bertumpuk dengan kolom fisik lain (lantai berbeda) = memikul lantai di atasnya
+    # kolom menerus antarlantai: titiknya memuat segmen di atas tanah pada dua lantai atau lebih = memikul lantai di
+    # atasnya (pedestal di lantai fondasi tidak dihitung sebagai lantai)
     menerus = set()
-    for x, i in enumerate(aktif):
-        a = segmen[i]
-        for j in aktif[x + 1:]:
-            b = segmen[j]
-            if akar(i) == akar(j) or b.kotak[5] <= a.kotak[5]:
-                continue
-            if b.kotak[2] - a.kotak[5] <= TOL_CELAH and abs(b.kotak[2] - a.kotak[5]) <= 0.5 and \
-                    _tutup_denah(a, b) >= TUTUP_MIN:
-                menerus.update((akar(i), akar(j)))
+    for kunci_grup, anggota in grup.items():
+        lantai = {segmen[i].lantai for i in anggota if segmen[i].lantai is not None
+                  and not _bawah_tanah(segmen[i], elev_dasar)}
+        if len(lantai) >= 2:
+            menerus.add(kunci_grup)
 
     # selubung bangunan (denah): dinding semua lantai + kolom yang menerus antarlantai
     titik = []
@@ -242,20 +243,22 @@ def analisis(segmen: list, dinding: dict | None = None, elev_dasar: float | None
         anggota.sort(key=lambda i: segmen[i].kotak[2])
         seg = [segmen[i] for i in anggota]
         atas = [s for s in seg if not _bawah_tanah(s, elev_dasar)] or seg
-        utama = max(atas, key=lambda s: s.tinggi)  # segmen terpanjang di atas tanah = wakil kolom
+        # wakil kolom = segmen di atas tanah yang terpanjang (sama panjang: yang terbawah, mis. kolom lantai 1)
+        utama = max(atas, key=lambda s: (round(s.tinggi, 3), -s.kotak[2]))
         teks = " ".join(s.teks or s.nama or "" for s in seg)
         lb = [s.load_bearing for s in atas if s.load_bearing is not None]
+        # kolom praktis = beton kecil di dalam pasangan; profil baja/kayu kecil tetap kolom struktur
+        praktis = 0 < utama.sisi_kecil <= SISI_PRAKTIS + 1e-9 and not (_PROFIL_BAJA.search(teks) or _KAYU.search(teks))
         if _ARSITEKTUR.search(teks) or (lb and not any(lb)):
             fungsi = FUNGSI_ARSITEKTUR
+        elif praktis:
+            fungsi = FUNGSI_PRAKTIS  # kolom praktis tiap lantai di satu titik tetap kolom praktis
         elif kunci_grup in menerus:
             fungsi = FUNGSI_UTAMA  # memikul kolom/lantai di atasnya
         elif _KANOPI.search(teks):
             fungsi = FUNGSI_KANOPI
         elif selubung and _jarak_luar(selubung, utama.pusat) > TOL_SELUBUNG:
             fungsi = FUNGSI_KANOPI
-        elif 0 < utama.sisi_kecil <= SISI_PRAKTIS + 1e-9 and not (_PROFIL_BAJA.search(teks) or _KAYU.search(teks)):
-            # kolom praktis = beton kecil di dalam pasangan; profil baja/kayu kecil tetap kolom struktur
-            fungsi = FUNGSI_PRAKTIS
         else:
             fungsi = FUNGSI_UTAMA
         per_fungsi[fungsi] += 1
@@ -300,7 +303,7 @@ def teks_ringkasan(r: dict) -> str:
     teks = ", ".join(bagian) or "0 kolom"
     rinci = []
     if r["digabung"]:
-        rinci.append(f"{r['digabung']} segmen (pedestal / potongan kolom) digabung dengan kolom di atasnya, "
+        rinci.append(f"{r['digabung']} segmen (pedestal / kolom per lantai) digabung menjadi kolom per titik, "
                      f"mis. {r['contoh_gabung'][0]}")
     if r["duplikat"]:
         rinci.append(f"{r['duplikat']} objek ganda tidak dihitung ulang, mis. {r['contoh_duplikat'][0]}")

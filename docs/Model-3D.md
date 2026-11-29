@@ -71,7 +71,7 @@ Karena itu angkanya sama dengan tabel RAB dan export Excel.
 
 | Elemen diklik | Yang ikut dihitung (warna hijau) | Dasar |
 |---|---|---|
-| Kolom | segmen lain kolom fisik yang sama (pedestal / potongan kolom), fondasi di bawah kolom (footplate, sumuran, poer), lalu lantai kerja / urugan pasir yang dimodelkan di bawah fondasi | kolom fisik (`kolom.py`) dan relasi fondasi–kolom (`relasi.py`), dibaca saat import |
+| Kolom | segmen lain di titik kolom yang sama (pedestal, kolom lantai lain), fondasi di bawah kolom (footplate, sumuran, poer), lalu lantai kerja / urugan pasir yang dimodelkan di bawah fondasi | kolom fisik (`kolom.py`) dan relasi fondasi–kolom (`relasi.py`), dibaca saat import |
 | Fondasi | fondasi lain di titik kolom yang sama (mis. sumuran + poer), lalu pekerjaan tanah di bawahnya | relasi fondasi–kolom |
 | Dinding | sloof di bawah dinding, fondasi menerus (batu kali) di bawah dinding atau di bawah sloof, lalu pekerjaan tanahnya | kotak pembatas 3D: denah bertumpuk ≥ 50 %, puncak elemen bawah antara kaki dinding dan 60 cm di bawahnya |
 | Lainnya (balok, pelat, atap, pintu, ...) | elemen itu saja | — |

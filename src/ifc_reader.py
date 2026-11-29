@@ -156,7 +156,7 @@ def _validasi(p: Path) -> InfoFileIFC:
     for _entity, _tipe, kelas in kumpulkan_elemen(model):
         jumlah[kelas] = jumlah.get(kelas, 0) + 1
     # jumlah_per_kelas = jumlah objek IFC (sama dengan elemen yang diekstrak); jumlah kolom fisik per fungsi
-    # (pedestal + kolom di atasnya = satu kolom) ada di ringkasan_kolom dan ditampilkan di dialog import
+    # (kolom per titik: pedestal sampai lantai teratas = satu kolom) ada di ringkasan_kolom dan ditampilkan di dialog import
     ringkasan_kolom = _ringkasan_kolom(model)
 
     skala = unit_util.calculate_unit_scale(model)

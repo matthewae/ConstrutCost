@@ -19,7 +19,8 @@ tidak dipakai, karena dengan arti itu kedua pilihan akan sama.
 
 Saat IFC dibaca, setiap fondasi setempat (footplate, sumuran, poer, tiang) dipetakan ke kolom fisik di atasnya.
 Syaratnya: titik kolom berada di dalam denah fondasi (toleransi 5 cm) dan puncak fondasi di bawah kaki kolom.
-Kolom fisik mengikuti `src/kolom.py` (pedestal + kolom = satu kolom).
+Kolom fisik mengikuti `src/kolom.py`: kolom dibaca per titik (pedestal dan kolom semua lantai di satu titik = satu kolom).
+Fondasi tidak digabung ke kolom: tetap satu fondasi per titik.
 
 ## Footplate
 
