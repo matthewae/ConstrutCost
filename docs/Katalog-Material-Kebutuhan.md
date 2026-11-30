@@ -163,16 +163,16 @@ kebutuhan selalu mengikuti pilihan material proyek dan elemen.
 
 | Tingkat | Di aplikasi | Di export Excel |
 |---|---|---|
-| **Keseluruhan** | Mode **Kebutuhan Bahan**: bahan, tenaga kerja, alat seluruh bangunan; kolom **SETARA** menerjemahkan kebutuhan ke satuan beli (lihat di bawah). Pilih satu bahan untuk melihat asalnya per pekerjaan dan per lantai | Sheet **Kebutuhan Bahan** (beserta daftar pilihan material proyek & elemen) |
+| **Keseluruhan** | Mode **Kebutuhan Bahan**: bahan, tenaga kerja, alat seluruh bangunan; kolom **PENYETARAAN** (sebelumnya SETARA) menerjemahkan kebutuhan ke satuan beli (lihat di bawah). Pilih satu bahan untuk melihat asalnya per pekerjaan dan per lantai | Sheet **Kebutuhan Bahan** (beserta daftar pilihan material proyek & elemen) |
 | **Per lantai** | Mode Kebutuhan Bahan dengan filter lantai, atau mode Per Lantai | Sheet **Kebutuhan per Lantai** (tabel silang bahan × lantai) dan satu sheet per lantai |
 | **Per elemen** | Tab **Per Elemen**, dikelompokkan per lantai lalu per jenis elemen. Judul kelompok (mis. Lantai 1 · Dinding) menampilkan jumlah elemen, volume, dan kebutuhan bahan kelompok. Baris elemen menampilkan kebutuhan bahan **seluruh elemen** (bata + plester + acian + cat) | Sheet **Kebutuhan per Elemen** dengan susunan sama: lantai → jenis → elemen → pekerjaan → bahan |
 
-### Kolom SETARA (`setara.py`)
+### Kolom PENYETARAAN (`setara.py`)
 
 Kebutuhan dalam satuan analisa HSPK diterjemahkan ke **satuan jual** di toko bangunan, mis. granit 40×40 yang
 dihitung per buah menjadi jumlah dus berikut isinya.
 
-| Bahan (satuan analisa) | Setara | Dasar konversi |
+| Bahan (satuan analisa) | Penyetaraan | Dasar konversi |
 |---|---|---|
 | Baja tulangan (kg) | ≈ 4 btg D16 @ 12 m; ≈ 5 btg Ø10 + 3 btg Ø8 @ 12 m | dibagi per diameter sebanding berat penulangan baris yang sama (BBS); berat/m = π/4·d²·7.850; diameter di nama (dowel, tie bar, besi angkur) dipakai langsung; tanpa data diameter: asumsi Ø10 / D13 |
 | Semen PC (kg) | ≈ n zak @ 50 kg | berat per zak |
@@ -270,7 +270,7 @@ batang, tripleks 60 lembar, kaso 2,37 m³, papan kelas III). Tanpa pemakaian ula
 (mis. tripleks 181 lembar).
 
 Catatan data HSPK: analisa bekisting sloof (2.2.1.3.2) mencatat "Kayu papan kelas III" bersatuan *buah* padahal
-harganya per m³; kolom Setara menandainya "⚠ satuan HSPK buah, kemungkinan m³".
+harganya per m³; kolom Penyetaraan menandainya "⚠ satuan HSPK buah, kemungkinan m³".
 
 ### Pengadaan, kebutuhan per tahap, dan kebutuhan per item pekerjaan
 
@@ -286,7 +286,7 @@ Untuk tiga keperluan lapangan:
 Jendela, Atap, Plafon, Cat, Fasad, Sanitair, Lansekap, ...), yang sudah tersusun menurut urutan pelaksanaan; di dalam
 tahap, lantai dari yang terbawah.
 
-**Kemasan beli (angka).** Setiap aturan Setara juga mencatat kemasannya: jumlah kemasan, nama, dan isi dalam satuan
+**Kemasan beli (angka).** Setiap aturan penyetaraan juga mencatat kemasannya: jumlah kemasan, nama, dan isi dalam satuan
 analisa (`setara_rinci`). Jumlah beli = Σ jumlah kemasan × isi, dan biaya beli = jumlah beli × harga dasar.
 - Kemasan utuh dibulatkan ke atas. Sisa yang kecil dibeli dengan kemasan kecil: paku 211,4 kg menjadi 7 dus @ 30 kg
   + 1,5 kg eceran; pasir 35,5 m³ menjadi 5 truk @ 7 m³ + 1 pick-up @ 1,5 m³.
@@ -380,6 +380,6 @@ paku dikoreksi ke per kg), paku triplek +Rp 657.
 `tests/test_bekisting_bahan.py` menguji ukuran paku menurut kegunaan (sambungan rangka kaso 5/7 → 10 cm; triplek
 12 mm + balok 6/12 → 5 cm; tidak pernah tembus), penggantian kayu/triplek/paku pada analisa (koefisien tetap, fondasi papan tidak
 diganti), pilihan kayu & triplek per proyek (varian, hitung ulang IFC, kembali ke bawaan), dialog Ganti Bahan
-kelompok Bekisting, label mutu K, kolom SETARA (baja → batang per diameter penulangan proyek, lem, wiremesh,
+kelompok Bekisting, label mutu K, kolom PENYETARAAN (baja → batang per diameter penulangan proyek, lem, wiremesh,
 paku per dus, dll.), dan ganti bahan langsung dari Kebutuhan Bahan (proyek / elemen tersaring, kayu per elemen,
 urungkan, hitung ulang IFC).

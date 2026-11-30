@@ -804,7 +804,7 @@ def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -
                 r += 1
             r += 1
         hdr_b = r
-        header(wb_, r, ["No", "Uraian", "Kebutuhan", "Sat", "Setara", "Harga Dasar (Rp)", "Jumlah (Rp)"])
+        header(wb_, r, ["No", "Uraian", "Kebutuhan", "Sat", "Penyetaraan", "Harga Dasar (Rp)", "Jumlah (Rp)"])
         r += 1
         kb = kebutuhan_sumber_daya(data["baris"], komp)
         sub_b = []
@@ -848,7 +848,7 @@ def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -
             wp_.column_dimensions[L(i)].width = lebar
         r = judul_sheet(wp_, "BAHAN HABIS PAKAI & BAHAN DIPAKAI BERULANG", 9)
         hdr_p = r
-        header(wp_, r, ["No", "Uraian", "Kebutuhan", "Sat", "Dipakai", "Bila Sekali Pakai", "Setara",
+        header(wp_, r, ["No", "Uraian", "Kebutuhan", "Sat", "Dipakai", "Bila Sekali Pakai", "Penyetaraan",
                         "Harga Dasar (Rp)", "Jumlah (Rp)"])
         r += 1
         sub_p = []
@@ -904,7 +904,7 @@ def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -
             we.column_dimensions[L(i)].width = lebar
         r = judul_sheet(we, "KEBUTUHAN BAHAN PER ELEMEN", 6)
         hdr_e = r
-        header(we, r, ["No", "Elemen / Pekerjaan / Bahan", "Volume / Kebutuhan", "Sat", "Setara", "Jumlah Harga (Rp)"])
+        header(we, r, ["No", "Elemen / Pekerjaan / Bahan", "Volume / Kebutuhan", "Sat", "Penyetaraan", "Jumlah Harga (Rp)"])
         r += 1
         f_miring = Font(name="Arial", size=10, italic=True)
         f_lantai = Font(name="Arial", size=11, bold=True)
@@ -1028,7 +1028,7 @@ def _sheet_tahap_pekerjaan_pengadaan(wb, baris, komp, kb, judul_sheet, header, g
         ws.column_dimensions[L(i)].width = lebar
     r = judul_sheet(ws, "KEBUTUHAN BAHAN, TENAGA KERJA & ALAT PER TAHAP PEKERJAAN DAN LANTAI", 7)
     hdr = r
-    header(ws, r, ["No", "Uraian", "Kebutuhan", "Sat", "Setara", "Harga Dasar (Rp)", "Jumlah (Rp)"])
+    header(ws, r, ["No", "Uraian", "Kebutuhan", "Sat", "Penyetaraan", "Harga Dasar (Rp)", "Jumlah (Rp)"])
     r += 1
     tahap = kebutuhan_per_tahap(baris, komp)
     sub_total = []
@@ -1097,7 +1097,7 @@ def _sheet_tahap_pekerjaan_pengadaan(wb, baris, komp, kb, judul_sheet, header, g
         ws.column_dimensions[L(i)].width = lebar
     r = judul_sheet(ws, "KEBUTUHAN BAHAN, TENAGA KERJA & ALAT PER ITEM PEKERJAAN RAB", 8)
     hdr = r
-    header(ws, r, ["No", "Uraian", "Koefisien", "Kebutuhan", "Sat", "Setara", "Harga Dasar (Rp)", "Jumlah (Rp)"])
+    header(ws, r, ["No", "Uraian", "Koefisien", "Kebutuhan", "Sat", "Penyetaraan", "Harga Dasar (Rp)", "Jumlah (Rp)"])
     r += 1
     for k in kebutuhan_per_pekerjaan(baris, komp):
         gaya_baris(ws, r, 8, f_bold, fill_kat)
@@ -1167,7 +1167,7 @@ def _sheet_tahap_pekerjaan_pengadaan(wb, baris, komp, kb, judul_sheet, header, g
     ws.cell(r, 9, f"=SUM(I{awal}:I{r - 1})" if r > awal else 0).number_format = ANGKA
     r += 2
     for teks in (
-        ("Dibeli = kemasan utuh menurut kolom Setara (zak, dus, batang 12 m per diameter, truk, ...); Jumlah Beli = isi "
+        ("Dibeli = kemasan utuh menurut kolom Penyetaraan (zak, dus, batang 12 m per diameter, truk, ...); Jumlah Beli = isi "
          "kemasan dalam satuan analisa; Biaya Beli = Jumlah Beli × harga dasar. Selisih dengan Biaya Kebutuhan adalah "
          "sisa kemasan."),
         ("Merk diisi di halaman Harga Satuan. Pembelian bertahap per tahap & lantai ada di sheet Jadwal Pengadaan."),
@@ -1776,7 +1776,7 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
         t.setStyle(TableStyle(list(dasar)))
         story += [Paragraph(f"<b>Pilihan material</b> ({len(diubah)} diubah dari bawaan)", s_info), Spacer(1, 3), t, Spacer(1, 8)]
         kb = kebutuhan_sumber_daya(data["baris"], data.get("komponen") or {})
-        isi_kb = [[Paragraph(t, s_head) for t in ("No", "Uraian", "Kebutuhan", "Sat", "Setara", "Jumlah (Rp)")]]
+        isi_kb = [[Paragraph(t, s_head) for t in ("No", "Uraian", "Kebutuhan", "Sat", "Penyetaraan", "Jumlah (Rp)")]]
         for i, (tipe, judul) in enumerate(TIPE_SUMBER_DAYA):
             if not kb.get(tipe):
                 continue
@@ -1790,7 +1790,7 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
                                "&amp; keuntungan. Rincian per elemen ada di file Excel (sheet Kebutuhan per Elemen).", s_cat)]
         # bahan habis pakai & bahan dipakai berulang (bekisting)
         habis, ulang = pisah_berulang(kb["bahan"], kb.get("besi"))
-        isi_p = [[Paragraph(t_, s_head) for t_ in ("No", "Uraian", "Kebutuhan", "Sat", "Dipakai", "Setara", "Jumlah (Rp)")]]
+        isi_p = [[Paragraph(t_, s_head) for t_ in ("No", "Uraian", "Kebutuhan", "Sat", "Dipakai", "Penyetaraan", "Jumlah (Rp)")]]
         tebal = []
         for kode_g, judul_g, items in (("A.1", "BAHAN HABIS PAKAI", habis),
                                        ("A.2", "BAHAN DIPAKAI BERULANG (BEKISTING &amp; PERANCAH)", ulang)):

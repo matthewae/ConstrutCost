@@ -124,6 +124,7 @@ def test_tab_kebutuhan_bahan_gabungan_dan_dipisah(proyek_ac20, qapp_berulang):
             return t.item(i, 6).text()
 
         assert list(kelompok()) == ["A", "B", "C"] and kelompok()["A"] == "BAHAN / MATERIAL"
+        assert t.horizontalHeaderItem(4).text() == "PENYETARAAN"  # kolom satuan jual (dulu SETARA)
         total_bahan = jumlah("Jumlah bahan / material")
 
         hal.combo_pakai.setCurrentIndex(hal.combo_pakai.findData("pisah"))
@@ -171,6 +172,9 @@ def test_export_bahan_habis_pakai_dan_berulang(proyek_ac20, tmp_path):
     assert str(total[8]).startswith("=I") and "+I" in str(total[8])
     # keseluruhan tetap di sheet Kebutuhan Bahan
     assert any(c.value == "BAHAN / MATERIAL" for row in wb["Kebutuhan Bahan"].iter_rows() for c in row)
+    for nama in ("Kebutuhan Bahan", "Bahan Habis Pakai & Berulang"):  # kolom satuan jual (dulu "Setara")
+        isi = {c.value for row in wb[nama].iter_rows() for c in row}
+        assert "Penyetaraan" in isi and "Setara" not in isi
     pdf = export_pdf(tmp_path / "pakai.pdf", data, {"nama_proyek": "AC20"}, opsi)
     from pypdf import PdfReader
 

@@ -129,7 +129,7 @@ KETERANGAN_MODE = (
 )
 SEMUA_KATEGORI = "Semua kategori"
 SEMUA_LANTAI = "Semua lantai"
-LEBAR_SETARA = 200  # px, kolom SETARA Kebutuhan Bahan (teks lengkap di tooltip & panel Rincian)
+LEBAR_SETARA = 200  # px, kolom PENYETARAAN Kebutuhan Bahan (teks lengkap di tooltip & panel Rincian)
 TAMPILAN_PAKAI = (  # Kebutuhan Bahan: bahan habis pakai & bahan yang dipakai berulang (bekisting, perancah)
     ("Bahan: gabungan", "gabung"),
     ("Bahan: pisah habis pakai & berulang", "pisah"),
@@ -865,7 +865,7 @@ class EstimasiPage(QWidget):
         t.clearSpans()
         t.clear()
         tema.siapkan_tabel(
-            t, ["NO", "BAHAN / TENAGA KERJA / ALAT", "KEBUTUHAN", "SAT", "SETARA", "HARGA DASAR", "JUMLAH"],
+            t, ["NO", "BAHAN / TENAGA KERJA / ALAT", "KEBUTUHAN", "SAT", "PENYETARAAN", "HARGA DASAR", "JUMLAH"],
             rata_kanan=(2, 5, 6), tinggi_baris=40,
         )
         kb = kebutuhan_sumber_daya(baris, self.komponen()) if baris else {t_: [] for t_, _ in TIPE_SUMBER_DAYA}
@@ -921,7 +921,7 @@ class EstimasiPage(QWidget):
                     t.selectRow(i)
                     t.scrollTo(t.model().index(i, 1), QAbstractItemView.PositionAtCenter)
                     break
-        h = t.horizontalHeader()  # SETARA dibatasi (teks lengkap di tooltip) agar nama bahan / combo ganti terbaca
+        h = t.horizontalHeader()  # PENYETARAAN dibatasi (teks lengkap di tooltip) agar nama bahan / combo ganti terbaca
         if h.sectionSize(4) > LEBAR_SETARA:
             h.setSectionResizeMode(4, QHeaderView.Interactive)
             t.setColumnWidth(4, LEBAR_SETARA)
@@ -2079,7 +2079,7 @@ class PanelRincian(QFrame):
         self._lay.addLayout(b)
 
     def _sumber_daya_lengkap(self, kb: dict):
-        """Bahan (dengan setara), tenaga kerja, dan alat, masing-masing dengan jumlah harganya."""
+        """Bahan (dengan penyetaraan satuan jual), tenaga kerja, dan alat, masing-masing dengan jumlah harganya."""
         for tipe, nama in TIPE_SUMBER_DAYA:
             items = kb.get(tipe) or []
             if not items:
@@ -2110,7 +2110,7 @@ class PanelRincian(QFrame):
         self._baris_nilai("Sisa", f"{angka_bahan(x['sisa'])} {sat}" if x["sisa"] > 1e-6 else "–")
         self._baris_nilai("Merk", x["merk"] or "– (isi di halaman Harga Satuan)")
         if x.get("keterangan"):
-            self._baris_nilai("Setara", x["keterangan"])
+            self._baris_nilai("Penyetaraan", x["keterangan"])
         self._lay.addWidget(tema.label(
             "Kemasan dibeli utuh; sisanya dipakai tahap berikutnya (pembelian bertahap), sehingga yang dibeli hanya "
             "kekurangannya.", "infoKecil", wrap=True))
@@ -2476,7 +2476,7 @@ class PanelRincian(QFrame):
         self._lay.addWidget(tema.label(d["nama"], "judulPanel", wrap=True))
         self._baris_nilai("Total", f"{angka_bahan(d['jumlah'])} {d['satuan']}")
         if d.get("keterangan"):
-            self._baris_nilai("Setara", d["keterangan"])
+            self._baris_nilai("Penyetaraan", d["keterangan"])
         self._baris_nilai("Harga dasar", f"{tema.format_rupiah(d['harga'])} / {d['satuan']}")
         self._baris_nilai("Jumlah", tema.format_rupiah(d["biaya"]))
         jb, n = d.get("jumlah_berulang") or 0.0, d.get("pakai") or 0
