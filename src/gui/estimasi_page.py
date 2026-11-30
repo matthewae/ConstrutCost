@@ -561,7 +561,7 @@ class EstimasiPage(QWidget):
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self._fokus_cari)
         QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: self.mode_3d or self.btn_panel.toggle())
         QShortcut(QKeySequence("Ctrl+E"), self, activated=self._pintasan_export)
-        QShortcut(QKeySequence("Ctrl+3"), self, activated=self._pintasan_3d)
+        # Ctrl+3 (Model 3D) dipasang di MainWindow agar tidak bentrok dengan Ctrl+3 Pengaturan
         QShortcut(QKeySequence.Undo, self, activated=self.riwayat.undo)
         QShortcut(QKeySequence.Save, self, activated=self._simpan_file)
         QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.riwayat.redo)

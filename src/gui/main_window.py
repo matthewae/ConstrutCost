@@ -48,7 +48,8 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+N"), self, activated=lambda: self._ke_proyek_lalu_import())
         QShortcut(QKeySequence("Ctrl+1"), self, activated=self.tampilkan_proyek)
         QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self.tampilkan_harga())
-        QShortcut(QKeySequence("Ctrl+3"), self, activated=self.tampilkan_pengaturan)
+        # Ctrl+3: Model 3D di halaman Hasil Estimasi, Pengaturan di halaman lain (satu pintasan saja agar tidak ambigu)
+        QShortcut(QKeySequence("Ctrl+3"), self, activated=self._pintasan_ctrl3)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.tampilkan_pengaturan)
         QShortcut(QKeySequence("Ctrl+4"), self, activated=self.tampilkan_aktivitas)
         QShortcut(QKeySequence("Ctrl+M"), self, activated=lambda: self.atur_sidebar(not self.sidebar_ciut))
@@ -296,6 +297,12 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         catat("aplikasi", "Aplikasi ditutup")
         super().closeEvent(event)
+
+    def _pintasan_ctrl3(self):
+        if self._estimasi is not None and self.stack.currentWidget() is self._estimasi:
+            self._estimasi._pintasan_3d()
+        else:
+            self.tampilkan_pengaturan()
 
     def tampilkan_pengaturan(self):
         self.grup_nav.button(NAV_PENGATURAN).setChecked(True)

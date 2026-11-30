@@ -253,6 +253,38 @@ def test_sidebar_bisa_diciutkan_dan_diingat(app, db_sementara):
         w2.deleteLater()
 
 
+def test_ctrl3_tidak_ambigu_model3d_di_hasil_estimasi_pengaturan_di_halaman_lain(app, db_sementara, monkeypatch):
+    """Ctrl+3 hanya dipasang sekali: di halaman Hasil Estimasi membuka Model 3D, di halaman lain membuka Pengaturan.
+    Sebelumnya dua QShortcut Ctrl+3 di jendela yang sama membuat Qt menganggapnya ambigu sehingga tidak ada yang jalan."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QShortcut
+    from PySide6.QtTest import QTest
+
+    from database.proyek_repository import create_proyek
+    from gui.estimasi_page import EstimasiPage
+    from gui.main_window import MainWindow
+
+    w = MainWindow()
+    try:
+        w.show()
+        app.processEvents()
+        ctrl3 = [s for s in w.findChildren(QShortcut) if s.key().toString() == "Ctrl+3"]
+        assert len(ctrl3) == 1
+        QTest.keyClick(w, Qt.Key_3, Qt.ControlModifier)
+        app.processEvents()
+        assert w.stack.currentWidget() is w.hal_pengaturan
+        dipanggil = []
+        monkeypatch.setattr(EstimasiPage, "_pintasan_3d", lambda self: dipanggil.append(self))
+        w.buka_estimasi(create_proyek("Uji Ctrl3", None), "Uji Ctrl3")
+        app.processEvents()
+        QTest.keyClick(w, Qt.Key_3, Qt.ControlModifier)
+        app.processEvents()
+        assert dipanggil == [w._estimasi] and w.stack.currentWidget() is w._estimasi
+    finally:
+        w.close()
+        w.deleteLater()
+
+
 def test_logo_dari_gambar_dan_teks_merek(app):
     from gui import tema
 

@@ -1,6 +1,6 @@
 # Penampil Model 3D dan Kebutuhan Biaya per Elemen
 
-Tombol **Model 3D** (kanan atas halaman estimasi, atau Ctrl+3) mengganti tampilan halaman estimasi ke mode 3D,
+Tombol **Model 3D** (kanan atas halaman estimasi, atau Ctrl+3 saat halaman Hasil Estimasi terbuka; di halaman lain Ctrl+3 membuka Pengaturan) mengganti tampilan halaman estimasi ke mode 3D,
 di jendela yang sama. Klik sebuah elemen, misalnya Kolom K1 A1, dan panel kanan menampilkan berapa biaya untuk
 membangunnya. Isinya dimulai dari pekerjaan tanah dan fondasi di bawahnya, lalu kolom itu sendiri, beserta pilihan
 bahannya.
