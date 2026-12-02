@@ -57,8 +57,9 @@ class JenisElemenDialog(QDialog):
             "Koreksi Jenis Elemen Lain",
             "Jenis elemen di luar kolom, balok, pelat, dinding, dan sejenisnya dikenali dari nama dan keterangan "
             "model. Bila penamaan model tidak lazim, pilih jenis yang benar. Pilih \"Tidak dihitung\" untuk elemen "
-            "yang sudah termasuk pekerjaan lain atau di luar lingkup RAB. Kuantitas dihitung ulang tanpa membaca "
-            "file IFC, dan pilihan tetap berlaku saat IFC dibaca ulang.",
+            "yang sudah termasuk pekerjaan lain atau di luar lingkup RAB. Kuantitas dihitung ulang dari data elemen "
+            "yang tersimpan; perabot yang belum diukur geometrinya dibaca dari file IFC saat jenisnya dikoreksi. "
+            "Pilihan tetap berlaku saat IFC dibaca ulang.",
             "kubus",
         )[0])
 
