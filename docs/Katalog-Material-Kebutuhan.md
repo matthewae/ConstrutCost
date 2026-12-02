@@ -265,7 +265,7 @@ Pakai & Berulang** berisi A.1 dan A.2 dengan kolom *Dipakai* (3× / habis pakai)
 = Kebutuhan × 3), serta Jumlah A.1 + A.2 yang sama dengan jumlah bahan di sheet Kebutuhan Bahan. PDF memuat tabel yang
 sama setelah tabel kebutuhan keseluruhan.
 
-Contoh Tipe 120 3 lantai: bahan Rp 811,9 jt = habis pakai Rp 777,9 jt + dipakai berulang Rp 34,0 jt (dolken 450
+Contoh Tipe 120 3 lantai: bahan Rp 814,1 jt = habis pakai Rp 780,1 jt + dipakai berulang Rp 34,0 jt (dolken 450
 batang, tripleks 60 lembar, kaso 2,37 m³, papan kelas III). Tanpa pemakaian ulang dibutuhkan 3 kali lipatnya
 (mis. tripleks 181 lembar).
 
@@ -303,9 +303,9 @@ Contoh Tipe 120 3 lantai (bahan, harga dasar):
 
 | | Rp |
 |---|---|
-| Kebutuhan (RAB) | 811,9 jt |
-| Beli sekaligus seluruh proyek | 833,0 jt |
-| Beli bertahap per tahap & lantai (stok berpindah) | 828,2 jt |
+| Kebutuhan (RAB) | 814,1 jt |
+| Beli sekaligus seluruh proyek | 835,1 jt |
+| Beli bertahap per tahap & lantai (stok berpindah) | 831,0 jt |
 
 Selisih beli dengan kebutuhan adalah sisa kemasan. Beli bertahap dapat sedikit lebih murah daripada beli sekaligus,
 karena tambahan kecil di tahap akhir cukup diangkut pick-up atau dibeli eceran.

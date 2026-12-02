@@ -95,6 +95,18 @@ class OpsiExport:
 # ---------------------------------------------------------------- data
 
 
+
+def _status_baris(r) -> str:
+    """Status baris RAB untuk ekspor: volume diedit, harga satuan khusus pengguna, dimensi diubah, atau otomatis."""
+    bagian = []
+    if r.get("diedit_manual"):
+        bagian.append("Manual")
+    if r.get("harga_manual") is not None:
+        bagian.append("Harga khusus")
+    if not bagian and r.get("dimensi_manual"):
+        bagian.append("Dimensi diubah")
+    return ", ".join(bagian) or "Otomatis"
+
 def ambil_data_export(proyek_id: int) -> dict:
     conn = _connect()
     try:
@@ -251,7 +263,7 @@ def baris_detail(baris: list) -> list:
             "volume": v,
             "harga": r["subtotal_biaya"] / v if v else 0.0,
             "jumlah": r["subtotal_biaya"],
-            "status": "Manual" if r["diedit_manual"] else ("Dimensi diubah" if r.get("dimensi_manual") else "Otomatis"),
+            "status": _status_baris(r),
             "rumus": r.get("rumus") or "",
             "catatan": r.get("catatan") or "",
         })
@@ -1551,7 +1563,12 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
                             ("TOTAL", ring["total"])):
             tambah(["", teks, _rp(nilai), ""], True)
         tambah(["", "TOTAL DIBULATKAN", _rp(ring["dibulatkan"], 0), ""], True, abu)
-        t = Table(rb, colWidths=[1.2 * cm, lebar_isi - 8.4 * cm, 4.6 * cm, 2.6 * cm], repeatRows=1)
+        if opsi.ada("bobot"):
+            t = Table(rb, colWidths=[1.2 * cm, lebar_isi - 8.4 * cm, 4.6 * cm, 2.6 * cm], repeatRows=1)
+        else:  # KF-17: kolom Bobot hanya bila dipilih
+            rb = [r[:3] for r in rb]
+            gaya = [g for g in gaya if not (g[0] == "ALIGN" and g[1] == (2, 1))] + [("ALIGN", (2, 1), (2, -1), "RIGHT")]
+            t = Table(rb, colWidths=[1.2 * cm, lebar_isi - 5.8 * cm, 4.6 * cm], repeatRows=1)
         t.setStyle(TableStyle(gaya))
         story += [t, Spacer(1, 6), Paragraph(f"<b><i>Terbilang: {_esc(ring['terbilang'])}</i></b>", s_info),
                   Spacer(1, 4),
@@ -1614,7 +1631,10 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
                    angka(sum(t_["bekisting"] for t_ in tot)), angka(sum(t_["besi"] for t_ in tot)),
                    _rp(ring["langsung"]), "100,00%"])
         gaya.append(("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"))
-        story.append(tabel(lb, (0.05, 0.31, 0.09, 0.1, 0.11, 0.1, 0.16, 0.08), gaya, kanan_dari=2))
+        if opsi.ada("bobot"):
+            story.append(tabel(lb, (0.05, 0.31, 0.09, 0.1, 0.11, 0.1, 0.16, 0.08), gaya, kanan_dari=2))
+        else:  # KF-17: kolom Bobot hanya bila dipilih
+            story.append(tabel([r[:7] for r in lb], (0.05, 0.36, 0.09, 0.11, 0.12, 0.11, 0.16), gaya, kanan_dari=2))
 
         # tabel silang besi per diameter x lantai (lebar halaman cukup untuk <= 6 lantai)
         mb = matriks_lantai(rincian, "besi")
@@ -1707,7 +1727,11 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
             for n, k in enumerate(x["kategori"], 1):
                 isi.append([str(n), k["kategori"], _rp(k["total"]), _persen(k["total"] / (x["total"] or 1))])
             isi.append(["", "JUMLAH", _rp(x["total"]), "100,00%"])
-            story.append(tabel(isi, (0.07, 0.6, 0.2, 0.13), [("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")], 2))
+            if opsi.ada("bobot"):
+                story.append(tabel(isi, (0.07, 0.6, 0.2, 0.13), [("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")], 2))
+            else:  # KF-17: kolom Bobot hanya bila dipilih
+                story.append(tabel([r[:3] for r in isi], (0.07, 0.68, 0.25),
+                                   [("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")], 2))
 
             if x["struktur"]:
                 sub_judul("II. Struktur beton per tipe elemen")

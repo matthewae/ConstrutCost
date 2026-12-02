@@ -83,12 +83,16 @@ class InfoFileIFC:
 
     @property
     def ukuran_teks(self) -> str:
+        """Ukuran berkas dengan format angka Indonesia (mis. 18,1 MB; 1.536 B)."""
+        def indo(teks: str) -> str:
+            return teks.replace(",", "\0").replace(".", ",").replace("\0", ".")
+
         ukuran = float(self.ukuran_byte)
         for satuan in ("B", "KB", "MB"):
             if ukuran < 1024 or satuan == "MB":
-                return f"{ukuran:,.0f} {satuan}" if satuan == "B" else f"{ukuran:,.1f} {satuan}"
+                return indo(f"{ukuran:,.0f} {satuan}" if satuan == "B" else f"{ukuran:,.1f} {satuan}")
             ukuran /= 1024
-        return f"{ukuran:,.1f} GB"
+        return indo(f"{ukuran:,.1f} GB")
 
 
 # ======================================================================
@@ -151,6 +155,7 @@ def _validasi(p: Path) -> InfoFileIFC:
         raise _tidak_valid(f"Versi skema '{model.schema}' belum didukung.")
     if not model.by_type("IfcProject"):
         raise _tidak_valid("File tidak memiliki IfcProject (struktur IFC tidak lengkap).")
+    _cek_keutuhan(p, model)
 
     jumlah = {}
     for _entity, _tipe, kelas in kumpulkan_elemen(model):
@@ -181,6 +186,49 @@ def _validasi(p: Path) -> InfoFileIFC:
         ringkasan_kolom=ringkasan_kolom,
     )
 
+
+_POLA_INSTANS = re.compile(rb"(?m)^[ \t]*#(\d+)[ \t]*=")
+_POLA_STRING = re.compile(rb"'(?:[^']|'')*'")
+_POLA_RUJUKAN = re.compile(rb"#(\d+)")
+
+
+def _ribuan(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def _cek_keutuhan(p: Path, model) -> None:
+    """KF-14: IfcOpenShell melewati atau berhenti pada baris STEP yang rusak tanpa menimbulkan galat, sehingga berkas
+    yang rusak di tengah (header dan penutup utuh) terbaca sebagian saja. Instans yang tertulis di bagian DATA
+    dibandingkan dengan instans yang terbaca; instans yang dirujuk tetapi tidak ada (berkas terpotong lalu ditutup
+    ulang) juga dicari. Bila ada yang hilang, berkas ditolak."""
+    data = p.read_bytes()
+    awal = max(data.find(b"DATA;"), 0)
+    instans = [(int(m.group(1)), m.start()) for m in _POLA_INSTANS.finditer(data, awal)]
+    if not instans:
+        return
+    if sum(1 for _ in model) < len(instans):
+        ada = {e.id() for e in model}
+        hilang = [(i, pos) for i, pos in instans if i not in ada]
+        if hilang:
+            nomor, posisi = hilang[0]
+            baris = data.count(b"\n", 0, posisi) + 1
+            raise _tidak_valid(
+                f"Isi file rusak: {_ribuan(len(hilang))} dari {_ribuan(len(instans))} instans tidak terbaca, mulai "
+                f"sekitar baris {_ribuan(baris)} (instans #{nomor}). File kemungkinan rusak saat disalin atau "
+                "diedit; ekspor ulang file dari aplikasi BIM."
+            )
+    # berkas yang terpotong lalu diberi penutup: instans sesudah titik potong masih dirujuk tetapi tidak ada.
+    # Teks di dalam tanda petik dibuang lebih dahulu agar nama seperti 'Pintu #3' tidak dianggap rujukan.
+    isi = _POLA_STRING.sub(b"''", data[awal:])
+    ada = {i for i, _ in instans}
+    hilang = {int(x) for x in _POLA_RUJUKAN.findall(isi)} - ada
+    if hilang:
+        contoh = ", ".join(f"#{x}" for x in sorted(hilang)[:3])
+        raise _tidak_valid(
+            f"Isi file tidak lengkap: {_ribuan(len(hilang))} instans dirujuk tetapi tidak ada di dalam file "
+            f"(misalnya {contoh}). File kemungkinan terpotong lalu ditutup ulang, atau rusak saat disalin; "
+            "ekspor ulang file dari aplikasi BIM."
+        )
 
 def _ringkasan_kolom(model) -> dict:
     """Ringkasan kolom fisik untuk dialog import; {} bila gagal (validasi file tidak boleh gagal karenanya)."""
@@ -836,7 +884,13 @@ def _ukur(p: _Pengukur, entity, kelas: ElementType) -> _Dimensi:
         if d.kurang("luas") and not d.kurang("panjang", "tinggi"):
             d.isi("luas", d.nilai["panjang"] * d.nilai["tinggi"], "qto")  # mis. kisi: Length x Height
         _teks, jenis = p.jenis_lain(entity)
-        if jenis == "beton_lansekap" or d.kurang("luas", "panjang", "volume"):
+        if jenis == "lain" and entity.is_a("IfcFurnishingElement"):
+            # KNF-1: perabot tanpa padanan HSPK masuk RAB sebagai 1 buah (harga diisi pengguna), sehingga tidak perlu
+            # geometri. Mesh perabot sering sangat padat; menghitungnya (segitiga, tapak, kotak pembatas) membuat
+            # pembacaan berkas besar melampaui 30 detik. Bila jenisnya dikoreksi pengguna menjadi jenis yang
+            # memerlukan dimensi, geometri dihitung saat berkas IFC dibaca ulang (jenis_manual tidak lagi "lain").
+            d.nilai["tanpa_geometri"] = True
+        elif jenis == "beton_lansekap" or d.kurang("luas", "panjang", "volume"):
             g = p.geometri(entity)
             d.isi("luas", max(g.sisi_x, g.sisi_y, g.tapak), "geometri")
             d.isi("panjang", max(g.ext), "geometri")
@@ -858,6 +912,37 @@ def _ukur(p: _Pengukur, entity, kelas: ElementType) -> _Dimensi:
     return d
 
 
+def _lantai_kerja_fondasi(model, elemen: list, kotak: dict) -> None:
+    """Volume lantai kerja yang dimodelkan tepat di bawah fondasi setempat (info_fondasi["lk_model"]), agar urugan
+    tanah kembali dikurangi volume lantai kerja model, bukan volume lantai kerja turunan."""
+    from rules.sifat import pekerjaan_tanah
+
+    lk = [e for e in elemen if e["kelas"] == ElementType.EARTHWORK.value and e.get("volume")
+          and pekerjaan_tanah(e) == "LTK.FONDASI"]
+    fondasi = [e for e in elemen if e.get("info_fondasi") and e["global_id"] in kotak]
+    if not lk or not fondasi:
+        return
+    kotak_lk = {e["global_id"]: kotak[e["global_id"]] for e in lk if e["global_id"] in kotak}
+    belum = [model.by_guid(e["global_id"]) for e in lk if e["global_id"] not in kotak_lk]
+    if belum:
+        try:
+            kotak_lk.update(kotak_dunia(model, belum))
+        except Exception:
+            pass
+    for f in fondasi:
+        fk = kotak[f["global_id"]]
+        vol = 0.0
+        for e in lk:
+            k = kotak_lk.get(e["global_id"])
+            if k is None:
+                continue
+            cx, cy = (k[0] + k[3]) / 2, (k[1] + k[4]) / 2
+            if fk[0] - 0.05 <= cx <= fk[3] + 0.05 and fk[1] - 0.05 <= cy <= fk[4] + 0.05 and abs(k[5] - fk[2]) <= 0.15:
+                vol += e["volume"]
+        if vol > 0:
+            f["info_fondasi"] = {**f["info_fondasi"], "lk_model": vol}
+
+
 def _cladding_dan_dinding(model, elemen: list, kotak: dict) -> None:
     """Luas cat dinding yang tertutup cladding: cladding tegak yang menempel pada dinding mengurangi cat sisi
     luar (cladding luar) atau sisi dalam dinding itu (info_lain dinding: tertutup_luar / tertutup_dalam).
@@ -866,7 +951,8 @@ def _cladding_dan_dinding(model, elemen: list, kotak: dict) -> None:
     tetapi hanya yang berjenis cladding yang mengurangi cat. Bila pengguna mengoreksi jenis elemen (mis. panel
     yang terbaca kisi menjadi cladding), luas tertutup dinding dihitung ulang tanpa membaca IFC
     (`elemen_lain.hitung_tertutup`)."""
-    calon = [e for e in elemen if e["kelas"] == ElementType.LAINNYA.value and e.get("luas") and e.get("info_lain")]
+    calon = [e for e in elemen if e["kelas"] == ElementType.LAINNYA.value and e.get("luas") and e.get("info_lain")
+             and not e["info_lain"].get("tanpa_geometri")]
     dinding = {e["global_id"]: e for e in elemen if e["kelas"] == ElementType.WALL.value and e["global_id"] in kotak}
     if not calon or not dinding:
         return
@@ -977,6 +1063,24 @@ def baca_tulangan(model, s_panjang: float):
     return per_host, (lepas_n, lepas_berat)
 
 
+def ukur_elemen_lain(path, jenis_per_gid: dict) -> dict:
+    """Dimensi elemen lain dari geometri untuk GlobalId tertentu. Dipakai saat jenis perabot (yang dibaca tanpa
+    geometri, KNF-1) dikoreksi pengguna menjadi jenis yang memerlukan luas/panjang/volume.
+    Return {GlobalId: {"luas", "panjang", "tinggi", "volume", "tapak"}}."""
+    model = ifcopenshell.open(str(path))
+    p = _Pengukur(model)
+    p.jenis_manual = dict(jenis_per_gid)
+    hasil = {}
+    for gid in jenis_per_gid:
+        try:
+            entity = model.by_guid(gid)
+        except Exception:
+            continue
+        d = _ukur(p, entity, ElementType.LAINNYA)
+        hasil[gid] = {k: d.nilai.get(k) for k in ("luas", "panjang", "tinggi", "volume", "tapak")}
+    return hasil
+
+
 def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
     """
     Return (elemen, peringatan). `progress(i, n, teks)` dipanggil per elemen bila diberikan.
@@ -1033,6 +1137,8 @@ def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
             info_lain = elemen_lain.info(entity, teks, jenis, p.angka_pset(entity))
             if d.nilai.get("tapak"):
                 info_lain["tapak"] = d.nilai["tapak"]
+            if d.nilai.get("tanpa_geometri"):
+                info_lain["tanpa_geometri"] = True
             if p.jenis_manual.get(entity.GlobalId):
                 info_lain = elemen_lain.ganti_jenis(info_lain, p.jenis_manual[entity.GlobalId])
         elif kelas in (ElementType.COLUMN, ElementType.BEAM, ElementType.SLAB, ElementType.ROOF, ElementType.STAIR):
@@ -1117,6 +1223,7 @@ def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
                     and e["global_id"] in kotak_bidang:
                 # perkerasan luar (carport, jalan masuk, area servis) bukan bagian denah bangunan
                 e["di_luar_bangunan"] = hasil_kolom.di_luar(kotak_bidang[e["global_id"]])
+        _lantai_kerja_fondasi(model, elemen, kotak)
         teks = teks_ringkasan_kolom(hasil_kolom.ringkasan)
         if teks and (hasil_kolom.ringkasan["digabung"] or hasil_kolom.ringkasan["duplikat"] or hasil_kolom.ringkasan["tumpang"]
                      or any(n for f, n in hasil_kolom.ringkasan["per_fungsi"].items() if f != FUNGSI_UTAMA)):

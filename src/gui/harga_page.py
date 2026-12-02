@@ -11,7 +11,7 @@ Tab "Analisa Pekerjaan": analisa harga satuan (AHSP) setiap pekerjaan: koefisien
 """
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QValidator
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QButtonGroup,
@@ -77,8 +77,17 @@ def _status(sd: dict):
     return "HSPK", "sukses"
 
 
+class _SpinHarga(QDoubleSpinBox):
+    """Kotak harga: tanda minus ditolak sejak diketik (harga tidak boleh negatif, KF-5)."""
+
+    def validate(self, teks, posisi):
+        if "-" in teks:
+            return QValidator.Invalid, teks, posisi
+        return super().validate(teks, posisi)
+
+
 def _spin_harga() -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
+    s = _SpinHarga()
     s.setRange(0, 1_000_000_000_000)
     s.setDecimals(2)
     s.setPrefix("Rp ")

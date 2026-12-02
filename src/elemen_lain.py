@@ -369,7 +369,7 @@ def ganti_jenis(i: dict | None, pilihan: str | None, nama: str | None = None) ->
                    lama.get("nama_tipe") or nama, pset)
     if kode:
         d["kode"], d["nama_sanitair"] = kode, _SANITAIR_NAMA.get(kode, kode)
-    for k in ("tapak", "dinding"):
+    for k in ("tapak", "dinding", "tanpa_geometri"):
         if lama.get(k) is not None:
             d[k] = lama[k]
     if kunci != otomatis:

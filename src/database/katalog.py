@@ -96,9 +96,25 @@ def cari_katalog(data: list, kata: str = "", bab: str | None = None) -> list:
             continue
         teks = f"{d['kode']} {d['uraian']}".lower()
         if all(any(a in teks for a in _alternatif(k)) for k in kata_kata):
-            hasil.append((-sum(k in teks for k in kata_kata), d))  # ejaan yang diketik persis didahulukan
+            hasil.append((-sum(_skor_kata(k, teks) for k in kata_kata), d))
     hasil.sort(key=lambda x: x[0])  # stabil: urutan kode tetap di dalam kelompok yang sama
     return [d for _skor, d in hasil]
+
+
+def _skor_kata(kata: str, teks: str) -> float:
+    """Urutan hasil: kata utuh yang diketik persis (3) > ejaan lain sebagai kata utuh (2) > potongan kata yang
+    diketik (1) > potongan ejaan lain (0,5). Jadi "keran" mendahulukan "kran" daripada "kerang"."""
+    def utuh(x: str) -> bool:
+        return re.search(r"(?<![a-z0-9])" + re.escape(x) + r"(?![a-z0-9])", teks) is not None
+
+    if utuh(kata):
+        return 3.0
+    lain = [a for a in _alternatif(kata) if a != kata]
+    if any(utuh(a) for a in lain):
+        return 2.0
+    if kata in teks:
+        return 1.0
+    return 0.5 if any(a in teks for a in lain) else 0.0
 
 
 def _kunci(tipe: str, nama: str, satuan: str):

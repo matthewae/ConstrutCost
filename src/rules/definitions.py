@@ -56,6 +56,8 @@ def _n(x: float, d: int = 3) -> str:
 
 def _volume(simbol="V"):
     def f(e, p):
+        if e.get("sumber_volume") == "manual":  # KF-19: volume hasil Ubah Dimensi, bukan dari model
+            return e["volume"], f"{simbol} = {_n(e['volume'])} m³ (volume hasil ubah dimensi)"
         return e["volume"], f"{simbol} = {_n(e['volume'])} m³ (volume elemen dari model)"
 
     return f
@@ -482,8 +484,9 @@ def _sumuran_model(e, k, p):
 
 
 def _besi_model_saja(e, p):
-    # sumuran masif (beton siklop) tidak bertulang; hanya stek/tulangan yang dimodelkan yang dihitung
-    return penulangan.dari_model(e, None, p.batas_kemiringan_dak)
+    # sumuran masif (beton siklop) tidak memakai tipe penulangan; stek/tulangan yang dimodelkan tetap dihitung
+    # sebagai pembesian fondasi (polos/ulir menurut diameter)
+    return penulangan.dari_model(e, None, p.batas_kemiringan_dak, kelompok=penulangan.FONDASI)
 
 
 def _tanah_sumuran_model(e, p):
@@ -609,7 +612,8 @@ def _tanah_fondasi_menerus(e, p):
 
 
 def _tanah_footplate(e, p):
-    return tanah.footplate(e.get("panjang"), e.get("lebar"), e["tebal"], e["volume"], p)
+    return tanah.footplate(e.get("panjang"), e.get("lebar"), e["tebal"], e["volume"], p,
+                           v_lk_model=(e.get("info_fondasi") or {}).get("lk_model"))
 
 
 def _tanah_sumuran(e, p):

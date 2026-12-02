@@ -40,6 +40,18 @@ ASUMSI_OVH, ASUMSI_PPN = "ASUMSI!$C$5", "ASUMSI!$C$6"
 MODEL_IFC = "dari model IFC"
 
 
+
+def _status_baris(r) -> str:
+    """Status baris RAB untuk ekspor: volume diedit, harga satuan khusus pengguna, dimensi diubah, atau otomatis."""
+    bagian = []
+    if r.get("diedit_manual"):
+        bagian.append("Manual")
+    if r.get("harga_manual") is not None:
+        bagian.append("Harga khusus")
+    if not bagian and r.get("dimensi_manual"):
+        bagian.append("Dimensi diubah")
+    return ", ".join(bagian) or "Otomatis"
+
 def romawi(n: int) -> str:
     out = ""
     for v, s in ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
@@ -762,8 +774,7 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
                 "kelas": x.get("ifc_type") or ("(item tambahan)" if x.get("item_tambahan") else "-"),
                 "kode": kode_analisa.get(x["pekerjaan_id"]), "uraian": uraian, "volume": v, "sat": x["satuan"],
                 "harga": (x["subtotal_biaya"] or 0.0) / v if v else 0.0, "jumlah": None,
-                "status": "Manual" if x.get("diedit_manual") else ("Dimensi diubah" if x.get("dimensi_manual")
-                                                                     else "Otomatis"),
+                "status": _status_baris(x),
                 "sumber": sumber_volume(x), "rumus": x.get("rumus") or "", "catatan": x.get("catatan") or "",
                 "gid": x.get("global_id") or "",
             }

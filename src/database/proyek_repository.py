@@ -35,8 +35,10 @@ def get_all_proyek():
     from database.biaya_repository import hitung_ringkasan
 
     for p in hasil:
-        # KF-13: total RAB = biaya langsung + biaya tidak langsung + PPN
-        p["total_rab"] = hitung_ringkasan(p["subtotal_rab"], biaya.get(p["id"], []))["total"] if p["subtotal_rab"] else 0.0
+        # KF-13: total RAB = biaya langsung + biaya tidak langsung + PPN, dibulatkan ke bawah per Rp1.000 (sama dengan
+        # kartu TOTAL RAB di halaman Hasil Estimasi, dialog Export RAB, dan sheet REKAP)
+        p["total_rab"] = (hitung_ringkasan(p["subtotal_rab"], biaya.get(p["id"], []))["dibulatkan"]
+                          if p["subtotal_rab"] else 0.0)
     return hasil
 
 

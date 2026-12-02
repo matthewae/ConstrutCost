@@ -370,17 +370,20 @@ def _bidang(kelompok, e, h, p: Penulangan) -> list:
     )]
 
 
-def dari_model(e: dict, kode_tetap: str | None = None, batas_kemiringan_dak: float = 5.0) -> list:
+def dari_model(e: dict, kode_tetap: str | None = None, batas_kemiringan_dak: float = 5.0,
+               kelompok: str | None = None) -> list:
     """Tulangan yang dimodelkan (IfcReinforcingBar, e["besi_model"]): satu ItemBesi per diameter.
     Berat model × 1,05 sisa potongan, sama dengan Rumus 2.33. Kode pekerjaan mengikuti kelompok elemen
-    (polos/ulir), atau `kode_tetap` untuk elemen tanpa kelompok penulangan (mis. tangga)."""
+    (polos/ulir), `kelompok` untuk elemen tanpa tipe penulangan yang tetap punya pekerjaan pembesian (mis. stek
+    sumuran masif: FONDASI), atau `kode_tetap` untuk elemen tanpa kelompok penulangan (mis. tangga)."""
     data = e.get("besi_model") or {}
     u = ukuran_elemen(e, batas_kemiringan_dak)
+    kelompok = u[0] if u else kelompok
     out = []
     for kunci, v in sorted(data.items(), key=lambda x: float(x[0])):
         d = float(kunci)
         berat = v["berat"] * FAKTOR_SISA
-        kode = kode_tetap or (kode_pekerjaan(u[0], d) if u else None)
+        kode = kode_tetap or (kode_pekerjaan(kelompok, d) if kelompok else None)
         if kode is None:
             continue
         out.append(ItemBesi(

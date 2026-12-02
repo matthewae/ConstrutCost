@@ -28340,3 +28340,14 @@ BAB = {
 # (nok diukur per meter panjang, sama dengan nok metal / aspal 3.1.3.13-3.1.3.14). Data mentah di atas tidak diubah.
 KOREKSI_SATUAN = {k: "m'" for k in ("3.1.1.5", "3.1.1.6", "3.1.1.7", "3.1.1.8")}
 SATUAN.update(KOREKSI_SATUAN)
+
+# Koreksi satuan komponen: analisa aspal AC-BC / AC-WC (7.3.1, 7.3.2) menulis Semen Portland (PC) dalam "lembar"
+# padahal harganya Rp2.125 per kg (sama dengan Semen Portland (PC) per kg di analisa lain), sehingga di daftar harga
+# dasar muncul semen kedua bersatuan lembar. Koefisien dan harga tidak berubah.
+KOREKSI_SATUAN_KOMPONEN = {("7.3.1", "Semen Portland (PC)"): "kg", ("7.3.2", "Semen Portland (PC)"): "kg"}
+for (_kode, _nama), _sat in KOREKSI_SATUAN_KOMPONEN.items():
+    if _kode in AHSP:
+        _sheet, _uraian, _f, _komp = AHSP[_kode]
+        AHSP[_kode] = (_sheet, _uraian, _f, [
+            (t, n, _sat if n == _nama else s_, k, h) for t, n, s_, k, h in _komp
+        ])

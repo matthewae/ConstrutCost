@@ -88,4 +88,7 @@ def test_total_proyek_termasuk_biaya_tidak_langsung(db_sementara):
     tambah_biaya(pid, "Perencanaan", "persen", 5)
     r = ringkasan_biaya(pid)
     assert r["tidak_langsung"] == pytest.approx(langsung * 0.05)
-    assert get_proyek(pid)["total_rab"] == pytest.approx(langsung * 1.05 * 1.11)
+    # Daftar Proyek menampilkan total yang dibulatkan ke bawah per Rp1.000, sama dengan kartu TOTAL RAB
+    assert get_proyek(pid)["total_rab"] == r["dibulatkan"]
+    assert r["dibulatkan"] == pytest.approx(langsung * 1.05 * 1.11, abs=1000)
+    assert r["dibulatkan"] % 1000 == 0 and r["dibulatkan"] <= langsung * 1.05 * 1.11 + 1e-6

@@ -8,8 +8,8 @@ tipe menghitung ulang pembesian seluruh proyek (hitung_ulang_penulangan).
 import json
 from pathlib import Path
 
-from aktivitas import catat
 import elemen_lain
+from aktivitas import catat
 from database.estimasi_repository import BUK_RATE, _connect
 from database.init_db import pastikan_skema
 from database.material_repository import kode_elemen, kode_proyek
@@ -261,13 +261,38 @@ def hitung_ulang_elemen(elemen_id: int, dimensi: dict, parameter=None) -> dict:
             k for k, v in gabung.items()
             if v is not None and (el.get(k) is None or abs(v - el[k]) > 1e-9)
         ]
-        el.update(gabung)
-        for k in berubah:
-            el["sumber_dimensi"][k] = "manual"
-        if "volume" in berubah:
-            el["sumber_volume"] = "manual"
-        if berubah:
-            el["besi_model"] = None  # tulangan model tidak lagi cocok dengan dimensi baru: pakai tipe penulangan
+        # Dimensi, sumber, dan tulangan model sebelum Ubah Dimensi pertama disimpan, sehingga bila dimensi utama
+        # dikembalikan ke nilai semula, elemen kembali persis seperti hasil pembacaan model (termasuk tulangan model).
+        try:
+            asli = json.loads(row["dimensi_asli"]) if row["dimensi_asli"] else None
+        except (ValueError, IndexError, KeyError):
+            asli = None
+        if asli is None and berubah:
+            asli = {"dimensi": {k: el.get(k) for k in (*primer, *turunan)},
+                    "sumber_dimensi": dict(el["sumber_dimensi"]), "sumber_volume": el.get("sumber_volume"),
+                    "besi_model": el.get("besi_model")}
+        kembali = asli is not None and all(
+            (asli["dimensi"].get(k) is None and gabung.get(k) is None)
+            or (asli["dimensi"].get(k) is not None and gabung.get(k) is not None
+                and abs(gabung[k] - asli["dimensi"][k]) <= max(5e-4, 1e-6 * abs(asli["dimensi"][k])))
+            # dimensi utama + dimensi turunan yang diketik langsung (mis. volume elemen tidak reguler)
+            for k in {*primer, *(k for k, v in baru.items() if v is not None)}
+        )
+        if kembali:
+            el.update(asli["dimensi"])
+            el["sumber_dimensi"] = dict(asli["sumber_dimensi"])
+            el["sumber_volume"] = asli["sumber_volume"]
+            el["besi_model"] = asli["besi_model"]
+            gabung = {k: el.get(k) for k in (*primer, *turunan)}
+            asli = None
+        else:
+            el.update(gabung)
+            for k in berubah:
+                el["sumber_dimensi"][k] = "manual"
+            if "volume" in berubah:
+                el["sumber_volume"] = "manual"
+            if berubah:
+                el["besi_model"] = None  # tulangan model tidak lagi cocok dengan dimensi baru: pakai tipe penulangan
 
         # konteks bangunan (lantai dasar, sumber lantai/plafon) dari seluruh elemen proyek
         semua = [
@@ -283,10 +308,11 @@ def hitung_ulang_elemen(elemen_id: int, dimensi: dict, parameter=None) -> dict:
                              "kemiringan", "luas_bukaan") if k in gabung]
         conn.execute(
             f"UPDATE elemen_proyek SET {', '.join(f'{k} = ?' for k in kolom)}, sumber_volume = ?, "
-            "sumber_dimensi = ?, dimensi_manual = 1, tipe_id = ?, besi_model = ? WHERE id = ?",
+            "sumber_dimensi = ?, dimensi_manual = ?, tipe_id = ?, besi_model = ?, dimensi_asli = ? WHERE id = ?",
             (*[el[k] for k in kolom], el.get("sumber_volume"),
-             json.dumps(el["sumber_dimensi"], ensure_ascii=False), el["tipe_id"],
-             json.dumps(el["besi_model"]) if el.get("besi_model") else None, elemen_id),
+             json.dumps(el["sumber_dimensi"], ensure_ascii=False), 0 if kembali else 1, el["tipe_id"],
+             json.dumps(el["besi_model"]) if el.get("besi_model") else None,
+             json.dumps(asli, ensure_ascii=False) if asli else None, elemen_id),
         )
         khusus = _simpan_khusus(conn, "elemen_id = ?", (elemen_id,))  # KF-6: harga khusus & catatan tetap
         conn.execute("DELETE FROM hasil_estimasi WHERE elemen_id = ?", (elemen_id,))
@@ -297,8 +323,10 @@ def hitung_ulang_elemen(elemen_id: int, dimensi: dict, parameter=None) -> dict:
             "UPDATE proyek SET tanggal_diubah = CURRENT_TIMESTAMP WHERE id = ?", (el["proyek_id"],)
         )
         conn.commit()
-        catat("dimensi", f"Ubah dimensi {el.get('nama') or elemen_id}: {', '.join(berubah)}; QTO elemen dihitung ulang", el["proyek_id"])
-        return {"baris": n, "dilewati": dilewati, "berubah": berubah}
+        catat("dimensi", f"Ubah dimensi {el.get('nama') or elemen_id}: {', '.join(berubah)}; "
+              + ("dimensi kembali ke nilai model, tulangan model dipakai lagi" if kembali else "QTO elemen dihitung ulang"),
+              el["proyek_id"])
+        return {"baris": n, "dilewati": dilewati, "berubah": berubah, "kembali_ke_model": kembali}
     finally:
         conn.close()
 
@@ -334,6 +362,30 @@ def ubah_jenis_elemen(proyek_id: int, perubahan: dict, parameter=None) -> dict:
             berubah.append(el)
         if not berubah:
             return {"berubah": [], "dinding": 0, "baris": 0}
+
+        # perabot yang dibaca tanpa geometri (KNF-1) lalu dikoreksi menjadi jenis yang memerlukan dimensi:
+        # geometri elemen itu saja dibaca dari file IFC proyek
+        perlu = {e["global_id"]: e for e in berubah
+                 if (e.get("info_lain") or {}).get("tanpa_geometri")
+                 and (e["info_lain"].get("jenis") or "lain") not in ("lain", "sanitair", elemen_lain.TIDAK_DIHITUNG)}
+        if perlu:
+            row = conn.execute("SELECT path_file_ifc FROM proyek WHERE id = ?", (proyek_id,)).fetchone()
+            path = row["path_file_ifc"] if row else None
+            if path and Path(path).is_file():
+                from ifc_reader import ukur_elemen_lain
+
+                ukuran = ukur_elemen_lain(path, {g: e["info_lain"].get("manual") or e["info_lain"].get("jenis")
+                                                 for g, e in perlu.items()})
+                for gid, dim in ukuran.items():
+                    e = perlu[gid]
+                    for k in ("luas", "panjang", "tinggi", "volume"):
+                        if dim.get(k) is not None:
+                            e[k] = dim[k]
+                    if dim.get("tapak"):
+                        e["info_lain"]["tapak"] = dim["tapak"]
+                    e["info_lain"].pop("tanpa_geometri", None)
+                    conn.execute("UPDATE elemen_proyek SET luas = ?, panjang = ?, tinggi = ?, volume = ? WHERE id = ?",
+                                 (e.get("luas"), e.get("panjang"), e.get("tinggi"), e.get("volume"), e["id"]))
 
         gid_berubah = {e["global_id"] for e in berubah}
         aktif = {e["global_id"] for e in semua

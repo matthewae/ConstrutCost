@@ -65,8 +65,9 @@ def fondasi_menerus(B: float, H: float, L: float, V_fondasi: float, p) -> list:
     return out + ([urug] if urug else [])
 
 
-def footplate(P: float | None, B: float | None, t: float, V_fondasi: float, p) -> list:
-    """Galian, lantai kerja, dan urugan kembali fondasi telapak."""
+def footplate(P: float | None, B: float | None, t: float, V_fondasi: float, p, v_lk_model: float | None = None) -> list:
+    """Galian, lantai kerja, dan urugan kembali fondasi telapak. Bila lantai kerja dimodelkan di bawah fondasi
+    (`v_lk_model`), urugan kembali dikurangi volume lantai kerja model (item lantai kerja turunan digantikan model)."""
     rk, lk = p.ruang_kerja_galian, p.tebal_lantai_kerja
     if P and B:
         alas = P * B
@@ -86,7 +87,11 @@ def footplate(P: float | None, B: float | None, t: float, V_fondasi: float, p) -
                   f"(D = kedalaman dasar fondasi + lantai kerja)"),
         ItemHasil("LTK.FONDASI", v_lk, f"V = A_alas × t = {_n(alas)} × {_n(lk, 2)} = {_n(v_lk)} m³"),
     ]
-    urug = _urug_kembali(galian, V_fondasi + v_lk, f"footplate {_n(V_fondasi)} + lantai kerja {_n(v_lk)}")
+    if v_lk_model:
+        urug = _urug_kembali(galian, V_fondasi + v_lk_model,
+                             f"footplate {_n(V_fondasi)} + lantai kerja model {_n(v_lk_model)}")
+    else:
+        urug = _urug_kembali(galian, V_fondasi + v_lk, f"footplate {_n(V_fondasi)} + lantai kerja {_n(v_lk)}")
     return out + ([urug] if urug else [])
 
 
