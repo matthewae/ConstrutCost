@@ -109,8 +109,9 @@ def _elemen(conn, nama):
 
 
 def _hasil(conn, elemen_id):
+    """{kode dasar: baris} — tanpa akhiran varian bahan (mis. DND.BATA~ringan20 dari material model "Leichtbeton")."""
     return {
-        r["kode_ahsp"]: r
+        r["kode_ahsp"].split("~")[0]: r
         for r in conn.execute(
             "SELECT p.kode_ahsp, h.* FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
             "WHERE h.elemen_id = ?",

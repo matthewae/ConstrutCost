@@ -2,7 +2,8 @@
 Export hasil estimasi RAB ke Excel (.xlsx) dan PDF (KF-8, KF-13, KF-17).
 
 Excel mengikuti susunan RAB konsultan (export_rab.py), rumus saling terhubung:
-- REKAP            : jumlah per bagian dipecah upah / bahan / alat, bobot, biaya tidak langsung, PPN, total,
+- REKAP            : jumlah per bagian dipecah upah / bahan / alat, bobot, biaya pendukung (SMKK, mobilisasi,
+                     pemilik), PPN menurut status pajak pelaksana, total,
                      pembulatan, terbilang.
 - RAB              : volume × harga satuan; HS upah / bahan / alat dari ANALISA (SUMIFS), harga satuan =
                      (upah + bahan + alat) × (1 + biaya umum & keuntungan di ASUMSI); kolom Sumber Volume.
@@ -30,7 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 from aktivitas import catat
-from database.biaya_repository import ringkasan_biaya
+from database.biaya_repository import belum_termasuk, ringkasan_biaya
+from database.kewajaran_harga import temuan_proyek
 from database.estimasi_repository import BUK_RATE, PPN_RATE, _connect, get_hasil_estimasi_by_proyek
 from database.penulangan_repository import daftar_tipe, kebutuhan_besi
 from export_rab import HEADER, PUTIH, SEKSI, tulis_rab_lengkap
@@ -131,6 +133,7 @@ def ambil_data_export(proyek_id: int) -> dict:
         "parameter": daftar_parameter(proyek_id),
         "asumsi_model": _asumsi_model(proyek_id),
         "perbandingan_fondasi": _perbandingan_fondasi(proyek_id),
+        "harga_perlu_dicek": temuan_proyek(proyek_id),  # K4: hanya peringatan
     }
 
 
@@ -402,7 +405,10 @@ CATATAN = [
     f"Harga satuan = analisa harga satuan (bahan + upah + alat) ditambah Biaya Umum & Keuntungan {BUK_RATE:.0%}.",
     "Pembesian per diameter dari tulangan yang dimodelkan (IfcReinforcingBar) bila ada, selain itu dari tipe "
     "penulangan: W = Σ(π d²/4 × 7850 × L_eff × n), berat bersih; sisa potong 2–5% ada di koefisien baja HSPK.",
-    f"PPN {PPN_RATE:.0%} dihitung dari jumlah biaya langsung dan biaya tidak langsung.",
+    "PPN dihitung dari biaya langsung + pekerjaan pendukung konstruksi (SMKK, mobilisasi) menurut status pajak "
+    f"pelaksana; bawaan pelaksana PKP: 12% × DPP nilai lain 11/12 = {PPN_RATE:.0%} (PMK 131/2024).",
+    "Biaya pendukung pemilik (perencanaan, pengawasan, perizinan) berada di luar kontrak konstruksi dan diisi sudah "
+    "termasuk pajaknya.",
 ]
 
 
@@ -1051,7 +1057,7 @@ def entri_rincian_perhitungan(rincian: list) -> list:
                     out.append(("item", it["no"], it["uraian"], it["volume"], it["satuan"], it["harga"], it["jumlah"],
                                 it["kode"], it["backup"]))
         if x["besi"] or x["besi_rasio"] > 1e-9:
-            out.append(("sub", "KEBUTUHAN BESI TULANGAN PER DIAMETER (Rumus 2.33, termasuk sisa potongan 5%)"))
+            out.append(("sub", "KEBUTUHAN BESI TULANGAN PER DIAMETER (Rumus 2.33, berat bersih terpasang)"))
             for n_, k in enumerate(x["besi"], 1):
                 out.append(("kebutuhan", str(n_), f"Besi {k['label']} {k['jenis']}", k["berat"], "kg", None, None,
                             f"{_rp(k['berat'])} kg ÷ {_rp(k['berat_per_m'], 3)} kg/m' = {_rp(k['panjang'], 1)} m' "
@@ -1586,10 +1592,12 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
     story.append(Spacer(1, 8))
     story.append(tabel_ringkas([
         ["A. JUMLAH BIAYA LANGSUNG", _rp(ring["langsung"])],
-        ["B. BIAYA TIDAK LANGSUNG", _rp(ring["tidak_langsung"])],
-        ["JUMLAH (A + B)", _rp(ring["jumlah"])],
-        [f"PPN {PPN_RATE:.0%}", _rp(ring["ppn"])],
-        ["TOTAL", _rp(ring["total"])],
+        ["B. PEKERJAAN PENDUKUNG KONSTRUKSI (SMKK, MOBILISASI)", _rp(ring["pendukung_konstruksi"])],
+        ["C. JUMLAH HARGA KONSTRUKSI (A + B)", _rp(ring["harga_konstruksi"])],
+        [f"D. {ring['label_ppn'].upper()}", _rp(ring["ppn"])],
+        ["E. TOTAL BIAYA KONSTRUKSI (C + D)", _rp(ring["total_konstruksi"])],
+        ["F. BIAYA PENDUKUNG PEMILIK", _rp(ring["pendukung_pemilik"])],
+        ["TOTAL BIAYA PROYEK (E + F)", _rp(ring["total"])],
         ["TOTAL DIBULATKAN", _rp(ring["dibulatkan"], 0)],
     ]))
     story.append(Spacer(1, 6))
@@ -1598,6 +1606,23 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
     story.append(Paragraph("Catatan:", s_cat))
     for teks in CATATAN:
         story.append(Paragraph(f"- {_esc(teks)}", s_cat))
+    story.append(Paragraph(f"- {_esc(ring['keterangan_ppn'])}.", s_cat))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph("Belum termasuk dalam estimasi ini:", s_cat))
+    for teks in belum_termasuk(ring):
+        story.append(Paragraph(f"- {_esc(teks)}", s_cat))
+    janggal = data.get("harga_perlu_dicek") or []
+    if janggal:  # K4
+        story.append(Spacer(1, 4))
+        story.append(Paragraph(
+            "Harga yang perlu diperiksa (pemeriksaan kewajaran otomatis; harga tidak diubah, rincian di sheet ASUMSI "
+            "Excel):", s_cat))
+        for t in janggal[:8]:
+            story.append(Paragraph(
+                f"- {_esc(t['nama'])} ({_esc(t['satuan'])}) Rp {_rp(t['harga'], 2 if t['harga'] < 100 else 0)}: "
+                f"{_esc(t['catatan'])}.", s_cat))
+        if len(janggal) > 8:
+            story.append(Paragraph(f"- dan {len(janggal) - 8} harga lainnya.", s_cat))
 
     if opsi.rekap:
         story += [PageBreak()] + kop("REKAPITULASI RENCANA ANGGARAN BIAYA")
@@ -1616,15 +1641,24 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
         for i, k in enumerate(kelompokkan(data["baris"]), 1):
             tambah([_romawi(i), k["kategori"], _rp(k["total"]), _persen(k["total"] / total_A)])
         tambah(["", "Jumlah A", _rp(ring["langsung"]), "100,00%"], True)
-        tambah(["B", "BIAYA TIDAK LANGSUNG", "", ""], True, biru)
-        for i, b in enumerate(ring["item_tidak_langsung"], 1):
-            tambah([str(i), Paragraph(_esc(_label_btl(b)), s_sel), _rp(b["jumlah"]), ""])
-        if not ring["item_tidak_langsung"]:
-            tambah(["", "Tidak ada (diperhitungkan terpisah oleh pengguna)", _rp(0), ""])
-        tambah(["", "Jumlah B", _rp(ring["tidak_langsung"]), ""], True)
-        for teks, nilai in (("JUMLAH (A + B)", ring["jumlah"]), (f"PPN {PPN_RATE:.0%}", ring["ppn"]),
-                            ("TOTAL", ring["total"])):
-            tambah(["", teks, _rp(nilai), ""], True)
+        for huruf, judul_b, items, kosong, kunci in (
+            ("B", "PEKERJAAN PENDUKUNG KONSTRUKSI (SMKK, MOBILISASI; DIKENAI PPN)", ring["item_konstruksi"],
+             "Belum diisi (Biaya Penerapan SMKK wajib, Permen PUPR 8/2023 Pasal 22)", "pendukung_konstruksi"),
+            ("F", "BIAYA PENDUKUNG PEMILIK (DI LUAR KONTRAK KONSTRUKSI)", ring["item_pemilik"],
+             "Tidak ada (perencanaan, pengawasan, perizinan diperhitungkan terpisah)", "pendukung_pemilik"),
+        ):
+            if huruf == "F":
+                for h, teks, k in (("C", "JUMLAH HARGA KONSTRUKSI (A + B)", "harga_konstruksi"),
+                                   ("D", ring["label_ppn"].upper() + " × C", "ppn"),
+                                   ("E", "TOTAL BIAYA KONSTRUKSI (C + D)", "total_konstruksi")):
+                    tambah([h, teks, _rp(ring[k]), ""], True)
+            tambah([huruf, judul_b, "", ""], True, biru)
+            for i, b in enumerate(items, 1):
+                tambah([str(i), Paragraph(_esc(_label_btl(b)), s_sel), _rp(b["jumlah"]), ""])
+            if not items:
+                tambah(["", Paragraph(_esc(kosong), s_sel), _rp(0), ""])
+            tambah(["", f"Jumlah {huruf}", _rp(ring[kunci]), ""], True)
+        tambah(["", "TOTAL BIAYA PROYEK (E + F)", _rp(ring["total"]), ""], True)
         tambah(["", "TOTAL DIBULATKAN", _rp(ring["dibulatkan"], 0), ""], True, abu)
         if opsi.ada("bobot"):
             t = Table(rb, colWidths=[1.2 * cm, lebar_isi - 8.4 * cm, 4.6 * cm, 2.6 * cm], repeatRows=1)
@@ -1652,7 +1686,7 @@ def export_pdf(path, data: dict, meta: dict, opsi: OpsiExport | None = None, cat
         t.setStyle(TableStyle(dasar + [("ALIGN", (3, 1), (-1, -1), "RIGHT"), ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")]))
         story.append(t)
         story.append(Spacer(1, 6))
-        story.append(Paragraph("Berat termasuk sisa potongan 5% (Rumus 2.33). Tipe penulangan:", s_cat))
+        story.append(Paragraph("Berat bersih terpasang (Rumus 2.33); sisa potong 2–5% ada di koefisien baja HSPK. Tipe penulangan:", s_cat))
         for tp in data["tipe"]:
             story.append(Paragraph(_esc(f"• {tp['label']} — {tp['jumlah_elemen']} buah: {tp['ringkas']}"), s_info))
 

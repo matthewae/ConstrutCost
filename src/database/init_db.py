@@ -13,7 +13,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 # D4: versi skema disimpan di PRAGMA user_version. Naikkan setiap kali schema.sql / KOLOM_TAMBAHAN berubah.
 # Database lama (user_version lebih kecil) dicadangkan dulu sebelum dimigrasi; database dari versi aplikasi yang
 # lebih baru tidak dibuka agar tidak dirusak oleh skema lama.
-SKEMA_VERSI = 2
+SKEMA_VERSI = 3  # 3: proyek.ppn_status, biaya_tidak_langsung.kelompok (rekap Permen PUPR 8/2023)
 
 
 class DatabaseLebihBaru(ValueError):
@@ -22,7 +22,9 @@ class DatabaseLebihBaru(ValueError):
 # Kolom yang ditambahkan setelah versi awal skema. Database lama dilengkapi lewat
 # ALTER TABLE supaya data proyek yang sudah ada tidak hilang.
 KOLOM_TAMBAHAN = {
-    "proyek": {"lokasi": "TEXT", "pemilik": "TEXT", "tahun_anggaran": "INTEGER", "parameter": "TEXT", "material": "TEXT"},
+    "proyek": {"lokasi": "TEXT", "pemilik": "TEXT", "tahun_anggaran": "INTEGER", "parameter": "TEXT", "material": "TEXT",
+               "ppn_status": "INTEGER"},
+    "biaya_tidak_langsung": {"kelompok": "TEXT"},
     "elemen_proyek": {
         "kelas": "TEXT",
         "lebar": "REAL",
@@ -43,6 +45,7 @@ KOLOM_TAMBAHAN = {
         "info_balok": "TEXT",
         "info_fondasi": "TEXT",
         "di_luar_bangunan": "INTEGER",
+        "di_bawah_pelat": "INTEGER",
         "info_lain": "TEXT",
         "dimensi_asli": "TEXT",
     },

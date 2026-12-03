@@ -1058,7 +1058,7 @@ class KartuStat(QFrame):
         self._judul.setText(judul.upper())
 
     def bisa_diklik(self, aksi, tooltip: str = "") -> None:
-        """Jadikan kartu sebagai tombol (mis. kartu Biaya Tidak Langsung membuka dialognya)."""
+        """Jadikan kartu sebagai tombol (mis. kartu Biaya Pendukung membuka dialognya)."""
         self._aksi = aksi
         self.setCursor(Qt.PointingHandCursor)
         self.setProperty("klik", True)

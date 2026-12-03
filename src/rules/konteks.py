@@ -243,8 +243,10 @@ def siapkan_konteks(elemen: list, parameter=None) -> Konteks:
         e["rabat"] = rabat(e)
 
     # Bidang lantai (sumber keramik, plafon asumsi, urugan pasir, pembersihan lahan dari pelat): pelat beton struktur,
-    # atau rabat beton yang menjadi satu-satunya alas lantai di levelnya. Rabat di bawah pelat struktur pada level yang
-    # sama hanyalah lapisan kerja pelat itu sehingga tidak dihitung lagi sebagai bidang lantai (mencegah hitung ganda).
+    # atau rabat beton yang tidak tertutup pelat struktur. Rabat di bawah pelat struktur hanyalah lapisan kerja pelat
+    # itu sehingga tidak dihitung lagi sebagai bidang lantai (mencegah hitung ganda). Letaknya dibaca dari denah saat
+    # ekstraksi (ifc_reader._rabat_di_bawah_pelat: di_bawah_pelat); tanpa geometri, rabat dianggap di bawah pelat bila
+    # di levelnya ada pelat struktur.
     def _lv(e):
         return level(e["elevasi_lantai"])
 
@@ -254,10 +256,10 @@ def siapkan_konteks(elemen: list, parameter=None) -> Konteks:
     }
     for e in elemen:
         if e["kelas"] == ElementType.SLAB.value:
-            e["bidang_lantai"] = (
-                (beton(e) and not e["rabat"])
-                or (e["rabat"] and _lv(e) not in lv_pelat_struktur)
-            )
+            tertutup = e.get("di_bawah_pelat")
+            if tertutup is None:
+                tertutup = _lv(e) in lv_pelat_struktur
+            e["bidang_lantai"] = (beton(e) and not e["rabat"]) or (e["rabat"] and not tertutup)
 
     # Kolom yang dimodelkan per segmen (pedestal + kolom tiap lantai di satu titik): fondasi turunan cukup satu per kolom
     # fisik, pada segmen terbawah yang berada di lantai dasar. Objek ganda tidak mendapat fondasi.

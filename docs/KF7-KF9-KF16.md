@@ -16,7 +16,7 @@ File `.coststruct` adalah arsip ZIP (`src/database/berkas_proyek.py`) berisi:
 - `proyek.json`, yang memuat:
   - info proyek dan **parameter aturan**;
   - elemen, termasuk dimensi yang diubah pengguna;
-  - tipe penulangan dan biaya tidak langsung;
+  - tipe penulangan, biaya pendukung, dan status PPN;
   - hasil estimasi: volume, harga khusus, catatan, dan rumus;
   - potret **harga satuan beserta komponen analisa** setiap pekerjaan yang dipakai.
 - `model.ifc` (opsional, ditawarkan bila file > 5 MB), supaya proyek bisa dihitung ulang di komputer lain.

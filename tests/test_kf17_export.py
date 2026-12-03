@@ -17,6 +17,8 @@ def data_export(db_sementara):
 
     pid = create_proyek("Duplex", str(DUPLEX))
     jalankan_estimasi(pid)
+    tambah_biaya(pid, "Biaya Penerapan SMKK (Permen PUPR 8/2023 Pasal 22)", "persen", 1.5)
+    tambah_biaya(pid, "Mobilisasi & demobilisasi", "nilai", 4_000_000)
     tambah_biaya(pid, "Biaya perencanaan teknis", "persen", 3)
     tambah_biaya(pid, "Biaya perizinan (PBG / SLF)", "nilai", 7_500_000)
     return ambil_data_export(pid)
@@ -161,18 +163,28 @@ def test_rab_rinci_per_tipe_elemen(data_export, tmp_path):
     assert bbs and {r[4] for r in bbs} >= {"Ø8", "D13"}
 
 
-def test_rekap_biaya_tidak_langsung_dan_terbilang(data_export, tmp_path):
+def test_rekap_biaya_pendukung_ppn_dan_terbilang(data_export, tmp_path):
+    """REKAP mengikuti Permen PUPR 8/2023: SMKK & mobilisasi (B) dikenai PPN, biaya pemilik (F) di luar kontrak."""
     from openpyxl import load_workbook
 
     from export_service import OpsiExport, export_excel
 
     path = tmp_path / "rab.xlsx"
     export_excel(path, data_export, META, OpsiExport())
-    teks = [c.value for row in load_workbook(path)["REKAP"].iter_rows() for c in row if isinstance(c.value, str)]
-    assert "BIAYA TIDAK LANGSUNG" in teks
+    wb = load_workbook(path)
+    teks = [c.value for row in wb["REKAP"].iter_rows() for c in row if isinstance(c.value, str)]
+    assert "PEKERJAAN PENDUKUNG KONSTRUKSI (SMKK, MOBILISASI; DIKENAI PPN)" in teks
+    assert "Biaya Penerapan SMKK (Permen PUPR 8/2023 Pasal 22) (1,5% × A)" in teks
+    assert "PPN 11% × C" in teks and "TOTAL BIAYA KONSTRUKSI (C + D)" in teks
+    assert "BIAYA PENDUKUNG PEMILIK (DI LUAR KONTRAK KONSTRUKSI)" in teks
     assert "Biaya perencanaan teknis (3% × A)" in teks
-    assert "TOTAL DIBULATKAN" in teks
+    assert "TOTAL BIAYA PROYEK (E + F)" in teks and "TOTAL DIBULATKAN" in teks
+    assert "BIAYA TIDAK LANGSUNG" not in teks  # istilah Pasal 11 = biaya umum & keuntungan, bukan item ini
     assert any(t.startswith("Terbilang: ") and t.endswith("rupiah") for t in teks)
+    assert "BELUM TERMASUK DALAM ESTIMASI INI" in teks
+    assert not any("SMKK (wajib" in t for t in teks)  # SMKK sudah diisi: tidak tercantum sebagai belum termasuk
+    asumsi = {r[1]: r[2] for r in wb["ASUMSI"].iter_rows(values_only=True) if r[1]}
+    assert asumsi["PPN (tarif efektif atas C = biaya langsung + pekerjaan pendukung konstruksi)"] == 0.11
 
 
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice tidak tersedia")

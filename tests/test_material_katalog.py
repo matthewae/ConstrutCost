@@ -46,11 +46,16 @@ def test_katalog_hspk_lengkap_bab_1_sampai_10():
 
 
 def _proyek_ac20():
+    """Proyek AC20 dengan semua dinding memakai pilihan proyek. Bahan dari nama model (Q7: material "Leichtbeton" →
+    bata ringan 20 cm) dimatikan karena tes di sini menguji mekanisme pilihan proyek vs khusus elemen; interaksinya
+    dengan Q7 diuji di test_temuan_tinjauan.py dan test_bekisting_bahan.py."""
     from conftest import AC20
+    from database.parameter_repository import simpan_parameter
     from database.proyek_repository import create_proyek
     from estimasi_service import jalankan_estimasi
 
     pid = create_proyek("AC20", str(AC20))
+    simpan_parameter(pid, {"material_dari_model": 0})
     jalankan_estimasi(pid)
     return pid
 

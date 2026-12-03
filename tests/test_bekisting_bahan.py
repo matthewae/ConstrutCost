@@ -302,8 +302,9 @@ def test_ganti_bahan_langsung_dari_kebutuhan_bahan(proyek, qapp_bekisting):
             raise AssertionError(f"baris {nama} tidak ada")
 
         assert combo("Semen Portland (PC)") is None  # berubah lewat mutu beton / campuran, bukan diganti langsung
-        bata = combo("Bata ringan tebal 10 cm")
-        assert bata is not None and bata.currentData() == "ringan10" and bata.findData("merah") >= 0
+        # dinding AC20 bermaterial "Leichtbeton" tebal 24–30 cm: bahan dari model (Q7) = bata ringan 20 cm
+        bata = combo("Bata ringan tebal 20 cm")
+        assert bata is not None and bata.currentData() == "ringan20" and bata.findData("merah") >= 0
         kaso = combo("Kaso 5/7 kayu kelas II")
         assert kaso.currentData() == "kaso57" and "Rp" in kaso.currentText()
 

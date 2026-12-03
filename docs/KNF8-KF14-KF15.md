@@ -95,7 +95,7 @@ ditulis ke file.
 | Hitung QTO | estimasi dari IFC, hitung ulang setelah dimensi/penulangan/parameter diubah |
 | Edit hasil | volume, harga khusus, dan catatan per baris (nilai lama → baru) |
 | Harga satuan | harga sumber daya diubah/dikembalikan, sumber daya & komponen analisa ditambah/dihapus, harga terbaru diterapkan |
-| Biaya tidak langsung, Parameter aturan, Penulangan, Pengaturan | setiap perubahan |
+| Biaya pendukung & PPN, Parameter aturan, Penulangan, Pengaturan | setiap perubahan |
 | Export laporan | Excel/PDF: path file, isi, dan kolom |
 | File proyek | simpan dan buka `.coststruct` |
 | Urungkan / ulangi | setiap undo/redo |

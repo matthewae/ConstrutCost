@@ -270,6 +270,7 @@ class MainWindow(QMainWindow):
         self._estimasi = EstimasiPage(proyek_id, nama)
         self._estimasi.minta_kembali.connect(self._tutup_estimasi)
         self._estimasi.minta_harga.connect(self.tampilkan_harga)
+        self._estimasi.minta_sumber_daya.connect(self.tampilkan_harga_dasar)
         self._estimasi.minta_buka_proyek.connect(self.buka_estimasi)
         self.stack.addWidget(self._estimasi)
         self.grup_nav.button(NAV_PROYEK).setChecked(True)
@@ -288,6 +289,11 @@ class MainWindow(QMainWindow):
         if pekerjaan_id is not None:
             self.hal_harga.fokus_pekerjaan(pekerjaan_id)
         self.stack.setCurrentWidget(self.hal_harga)
+
+    def tampilkan_harga_dasar(self, sumber_daya_id):
+        """K4: buka harga dasar tertentu (dari daftar harga yang perlu diperiksa)."""
+        self.tampilkan_harga()
+        self.hal_harga.fokus_sumber_daya(sumber_daya_id)
 
     def tampilkan_aktivitas(self):
         self.grup_nav.button(NAV_AKTIVITAS).setChecked(True)

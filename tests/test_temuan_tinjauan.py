@@ -68,6 +68,49 @@ def test_rabat_satu_satunya_alas_lantai_tetap_menjadi_bidang_lantai():
     assert "BTN.PELAT" not in t
 
 
+def test_rabat_di_samping_pelat_struktur_tetap_bidang_lantai():
+    """Regresi B1 (model Tipe 120): satu rabat bertulang carport (pelat struktur) tidak boleh membuat rabat ruang dalam
+    di sebelahnya dianggap lapisan kerja. Letak dibaca dari denah (kotak dunia) saat ekstraksi."""
+    from ifc_reader import _rabat_di_bawah_pelat
+
+    elemen = [
+        el(nama="Rabat Beton Bertulang Wiremesh Carport t=7cm", global_id="carport", kelas="SLAB", tebal=0.07,
+           luas=40.0, volume=2.8, keliling=26.0),
+        el(nama="Rabat Beton Lantai Kerja t=7cm - Ruang Tamu", global_id="tamu", kelas="SLAB", tebal=0.07, luas=60.0,
+           volume=4.2, keliling=32.0),
+        el(nama="Pelat Lantai Dasar t12", global_id="pelat", kelas="SLAB", tebal=0.12, luas=30.0, volume=3.6,
+           keliling=22.0),
+        el(nama="Rabat Beton t5 bawah pelat", global_id="bawah", kelas="SLAB", tebal=0.05, luas=30.0, volume=1.5,
+           keliling=22.0),
+        _dinding(),
+    ]
+    kotak = {
+        "carport": (0, 0, -0.07, 8, 5, 0.0),     # di samping ruang tamu
+        "tamu": (8, 0, -0.07, 18, 6, 0.0),
+        "pelat": (20, 0, -0.12, 26, 5, 0.0),
+        "bawah": (20, 0, -0.17, 26, 5, -0.12),   # tepat di bawah pelat
+    }
+    _rabat_di_bawah_pelat(elemen, kotak)
+    assert [e.get("di_bawah_pelat") for e in elemen[:4]] == [None, False, None, True]
+    t = _total(elemen)
+    assert t["PSP.BERSIH"] == pytest.approx(40.0 + 60.0 + 30.0)  # carport + ruang tamu + pelat; rabat bawah pelat tidak
+    assert t["LTK.LANTAI"] == pytest.approx(60.0 * 0.07 + 30.0 * 0.05)
+
+
+def test_pelat_lantai_atas_bukan_penutup_rabat_lantai_bawah():
+    """Pelat lantai 2 adalah langit-langit ruang di bawahnya: rabat lantai 1 tetap bidang lantai walau denahnya
+    bertumpuk (juga bila geometri pelat tanpa penempatan sehingga kotaknya terbaca di elevasi 0)."""
+    from ifc_reader import _rabat_di_bawah_pelat
+
+    elemen = [
+        el(nama="Rabat Beton t7 - Ruang Tamu", global_id="rabat", kelas="SLAB", tebal=0.07, luas=30.0, volume=2.1),
+        el(nama="Pelat Lantai 2 t12", global_id="pelat2", kelas="SLAB", lantai="Lantai 2", elevasi_lantai=3.5,
+           tebal=0.12, luas=20.0, volume=2.4),
+    ]
+    _rabat_di_bawah_pelat(elemen, {"rabat": (0, 0, 0, 15, 2, 0.07), "pelat2": (0, 0, 0, 10, 2, 0.12)})
+    assert elemen[0]["di_bawah_pelat"] is False
+
+
 def test_pelat_cakar_ayam_tidak_menjumlahkan_rabat_di_bawah_pelat():
     from rules.parameter import PARAMETER_DEFAULT, FONDASI_CAKAR
     from dataclasses import replace
@@ -685,5 +728,83 @@ def test_bahan_dari_model_dipakai_saat_harga_disimpan(db_sementara):
             "JOIN elemen_proyek e ON e.id = h.elemen_id WHERE h.proyek_id = ? AND e.nama LIKE ? "
             "AND p.kode_ahsp LIKE 'DND.BATA%'", (pid, "%Brick on Block%"))}
         assert ragu == {"Pasangan Dinding Bata Ringan 60x20x10 cm"}
+    finally:
+        conn.close()
+
+
+def test_ganti_bahan_seluruh_proyek_mengalahkan_bahan_dari_model(db_sementara):
+    """Bahan dari nama model hanya tebakan: bila pengguna mengganti bahan dinding untuk seluruh proyek, dinding CMU
+    ikut pilihan baru, dan tetap begitu setelah dihitung ulang dari IFC maupun dari elemen tersimpan."""
+    import json
+    import sqlite3
+
+    from conftest import DUPLEX
+    from database.material_repository import TANPA_MODEL, slot_tanpa_model, ubah_pilihan
+    from database.proyek_repository import create_proyek
+    from estimasi_service import hitung_ulang_dari_elemen, jalankan_estimasi
+
+    pid = create_proyek("Duplex", str(DUPLEX))
+    jalankan_estimasi(pid)
+    conn = sqlite3.connect(db_sementara)
+
+    def bata_cmu():
+        return {r[0] for r in conn.execute(
+            "SELECT DISTINCT p.kode_ahsp FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
+            "JOIN elemen_proyek e ON e.id = h.elemen_id WHERE h.proyek_id = ? AND e.nama LIKE ? "
+            "AND p.kode_ahsp LIKE 'DND.BATA%'", (pid, "%CMU%"))}
+
+    try:
+        assert bata_cmu() == {"DND.BATA~hb10"}
+        hasil = ubah_pilihan(pid, {"DND.BATA": "merah"})
+        assert hasil["berubah"] == ["DND.BATA"]
+        assert bata_cmu() == {"DND.BATA~merah"}
+        assert slot_tanpa_model(pid) == {"DND.BATA"}
+        tersimpan = json.loads(conn.execute("SELECT material FROM proyek WHERE id = ?", (pid,)).fetchone()[0])
+        assert tersimpan["DND.BATA"] == "merah" and tersimpan[TANPA_MODEL] == ["DND.BATA"]
+        sisa = [r[0] for r in conn.execute("SELECT material FROM elemen_proyek WHERE proyek_id = ? AND material "
+                                           "LIKE '%DND.BATA%'", (pid,))]
+        assert sisa == []  # tebakan dinding dilepas; tebakan keramik ruang basah (slot lain) tetap
+        hitung_ulang_dari_elemen(pid)
+        assert bata_cmu() == {"DND.BATA~merah"}
+        jalankan_estimasi(pid)
+        assert bata_cmu() == {"DND.BATA~merah"}
+        ubah_pilihan(pid, {"BSK.KAYU": "sengon"})  # slot lain diubah: daftar slot tanpa tebakan tetap
+        assert slot_tanpa_model(pid) == {"DND.BATA"}
+    finally:
+        conn.close()
+
+
+def test_pilih_bawaan_untuk_dinding_bertebakan_tetap_mengganti(db_sementara):
+    """Kebutuhan Bahan tanpa saringan: baris 'Conblock' (tebakan model) diganti ke bata ringan 10 cm, yang kebetulan
+    sama dengan pilihan proyek. Dinding CMU tetap harus berganti, dan perubahan masuk riwayat (berubah tidak kosong).
+    'Kembalikan semua ke bawaan' (pilihan kosong) menghidupkan lagi tebakan model pada hitung ulang."""
+    import sqlite3
+
+    from conftest import DUPLEX
+    from database.material_repository import simpan_pilihan, slot_tanpa_model, ubah_pilihan
+    from database.proyek_repository import create_proyek
+    from estimasi_service import jalankan_estimasi
+
+    pid = create_proyek("Duplex", str(DUPLEX))
+    jalankan_estimasi(pid)
+    conn = sqlite3.connect(db_sementara)
+
+    def bata_cmu():
+        return {r[0] for r in conn.execute(
+            "SELECT DISTINCT p.kode_ahsp FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
+            "JOIN elemen_proyek e ON e.id = h.elemen_id WHERE h.proyek_id = ? AND e.nama LIKE ? "
+            "AND p.kode_ahsp LIKE 'DND.BATA%'", (pid, "%CMU%"))}
+
+    try:
+        assert bata_cmu() == {"DND.BATA~hb10"}
+        hasil = ubah_pilihan(pid, {"DND.BATA": "ringan10"})
+        assert hasil["berubah"] == ["DND.BATA"] and hasil["baris"] > 0
+        assert bata_cmu() == {"DND.BATA"}
+        jalankan_estimasi(pid)
+        assert bata_cmu() == {"DND.BATA"}
+        simpan_pilihan(pid, {})
+        assert slot_tanpa_model(pid) == set()
+        jalankan_estimasi(pid)
+        assert bata_cmu() == {"DND.BATA~hb10"}
     finally:
         conn.close()

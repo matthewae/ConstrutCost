@@ -7,7 +7,9 @@ area luar atau ruang basah ("Carport", "Teras", "KM/WC"), elemen itu diberi pili
 
 Pilihan dari model ditandai {"_sumber": "model"} di kolom elemen_proyek.material sehingga:
 - pilihan yang dibuat pengguna (tanpa penanda) tidak pernah ditimpa;
-- saat IFC dihitung ulang, pilihan dari model dievaluasi ulang (bisa dimatikan di Parameter Aturan).
+- saat IFC dihitung ulang, pilihan dari model dievaluasi ulang (bisa dimatikan di Parameter Aturan);
+- bila pengguna mengganti bahan itu untuk seluruh proyek (Pilihan Material / Kebutuhan Bahan tanpa saringan),
+  elemen dengan bahan tebakan ikut pilihan baru dan slot itu tidak ditebak lagi dari model.
 Nama yang menyebut lebih dari satu jenis bahan (mis. "Brick on Block") dianggap ragu dan tidak dipetakan.
 """
 
@@ -16,6 +18,7 @@ import re
 
 PENANDA = "_sumber"
 DARI_MODEL = "model"
+SLOT_MODEL = ("DND.BATA", "KRM.LANTAI")  # slot yang dapat ditebak dari nama / material model
 
 
 def _p(pola: str) -> re.Pattern:
@@ -76,14 +79,14 @@ def tebak(e: dict) -> dict:
     return {}
 
 
-def terapkan(elemen: list, aktif: bool = True) -> None:
+def terapkan(elemen: list, aktif: bool = True, kecuali: set | frozenset = frozenset()) -> None:
     """Isi el["material"] untuk elemen tanpa pilihan pengguna (di tempat). Pilihan dari model sebelumnya dievaluasi
-    ulang; pilihan pengguna dibiarkan."""
+    ulang; pilihan pengguna dibiarkan. `kecuali`: slot yang pilihan proyeknya sudah diubah pengguna (tidak ditebak)."""
     for e in elemen:
         lama = e.get("material")
         if lama and not dari_model(lama):
             continue
-        pilihan = tebak(e) if aktif else {}
+        pilihan = {k: v for k, v in tebak(e).items() if k not in kecuali} if aktif else {}
         e["material"] = json.dumps({**pilihan, PENANDA: DARI_MODEL}, ensure_ascii=False) if pilihan else None
 
 
@@ -102,5 +105,5 @@ def ringkasan(elemen: list) -> list:
     for (slot, kunci), n in sorted(hitung.items()):
         label = _LABEL_LANTAI.get(kunci) or SLOT[slot].cari(kunci).label
         out.append(f"{n} {'dinding' if slot == 'DND.BATA' else 'lantai/ruang'}: bahan dari nama/material model "
-                   f"→ {label}. Ubah lewat pilihan bahan elemen, atau matikan di Parameter Aturan.")
+                   f"→ {label}. Ubah per elemen atau untuk seluruh proyek, atau matikan di Parameter Aturan.")
     return out

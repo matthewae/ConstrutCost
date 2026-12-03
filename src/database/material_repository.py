@@ -48,6 +48,23 @@ def muat_pilihan(proyek_id: int, conn=None) -> dict:
     return pilihan_lengkap(_baca(row["material"] if row else None))
 
 
+# slot yang pilihan proyeknya diubah pengguna: bahan dari nama/material model (Q7) tidak dipakai lagi untuk slot itu
+TANPA_MODEL = "_tanpa_model"
+
+
+def slot_tanpa_model(proyek_id: int, conn=None) -> set:
+    """Slot yang pilihan bahannya untuk seluruh proyek sudah diubah pengguna (bahan dari model dilewati)."""
+    tutup = conn is None
+    conn = conn or _connect()
+    try:
+        row = conn.execute("SELECT material FROM proyek WHERE id = ?", (proyek_id,)).fetchone()
+    finally:
+        if tutup:
+            conn.close()
+    daftar = _baca(row["material"] if row else None).get(TANPA_MODEL)
+    return {k for k in daftar if k in SLOT} if isinstance(daftar, list) else set()
+
+
 def pilihan_elemen(teks: str | None) -> dict:
     """Pilihan khusus elemen yang sah: {slot: kunci} (termasuk kayu / triplek bekisting elemen itu)."""
     return {k: v for k, v in _baca(teks).items() if k in SLOT and any(o.kunci == v for o in SLOT[k].opsi)}
@@ -183,11 +200,17 @@ def harga_satuan(conn, pekerjaan_id: int) -> float:
     return h * (1 + BUK_RATE)
 
 
-def simpan_pilihan(proyek_id: int, pilihan: dict) -> dict:
+def simpan_pilihan(proyek_id: int, pilihan: dict, slot_diminta=None) -> dict:
     """Simpan pilihan material proyek lalu ganti pekerjaan pada baris hasil yang sudah ada.
 
     Volume (termasuk yang diedit manual), harga satuan khusus, dan catatan baris tidak berubah; subtotal
-    dihitung ulang dengan harga satuan pilihan baru. Return {"berubah": [slot], "baris": jumlah baris}."""
+    dihitung ulang dengan harga satuan pilihan baru. Return {"berubah": [slot], "baris": jumlah baris}.
+
+    Bahan dari nama model (Q7) hanya tebakan: slot yang dipilih pengguna untuk seluruh proyek (`slot_diminta`, bawaan:
+    slot yang berubah) juga berlaku untuk elemen bertebakan, dan slot itu tidak ditebak lagi saat dihitung ulang.
+    `pilihan` kosong = kembalikan semua ke bawaan, termasuk tebakan bahan dari model pada hitung ulang berikutnya."""
+    from material_model import SLOT_MODEL
+
     tidak_dikenal = [k for k in pilihan if k not in SLOT]
     if tidak_dikenal:
         raise ValueError(f"Pilihan material tidak dikenal: {', '.join(tidak_dikenal)}")
@@ -197,6 +220,10 @@ def simpan_pilihan(proyek_id: int, pilihan: dict) -> dict:
         lama = muat_pilihan(proyek_id, conn)
         berubah = [k for k in SLOT if baru[k] != lama[k]]
         id_kode = {r["kode_ahsp"]: r["id"] for r in conn.execute("SELECT id, kode_ahsp FROM pekerjaan")}
+        diminta = {k for k in (berubah if slot_diminta is None else slot_diminta) if k in SLOT_MODEL}
+        tanpa_model = (slot_tanpa_model(proyek_id, conn) | diminta) if pilihan else set()
+        dilepas = _lepas_pilihan_model(conn, proyek_id, diminta) if pilihan else set()
+        berubah += [k for k in SLOT if k in dilepas and k not in berubah]
         elemen_khusus = {
             r["id"]: pilihan_elemen(r["material"])
             for r in conn.execute(
@@ -219,6 +246,8 @@ def simpan_pilihan(proyek_id: int, pilihan: dict) -> dict:
                 syarat += f" AND (elemen_id IS NULL OR elemen_id NOT IN ({', '.join('?' * len(khusus))}))"
             n += _ganti_baris(conn, syarat, (proyek_id, *khusus), slot, baru[slot], id_kode)
         simpan = {k: v for k, v in baru.items() if v != SLOT[k].bawaan}
+        if tanpa_model:
+            simpan[TANPA_MODEL] = sorted(tanpa_model, key=list(SLOT).index)
         conn.execute(
             "UPDATE proyek SET material = ?, tanggal_diubah = CURRENT_TIMESTAMP WHERE id = ?",
             (json.dumps(simpan, ensure_ascii=False) if simpan else None, proyek_id),
@@ -232,10 +261,31 @@ def simpan_pilihan(proyek_id: int, pilihan: dict) -> dict:
     return {"berubah": berubah, "baris": n}
 
 
+def _lepas_pilihan_model(conn, proyek_id: int, slots: set) -> set:
+    """Elemen yang bahannya untuk `slots` hanya ditebak dari nama model (Q7) ikut pilihan proyek. Pilihan yang dibuat
+    pengguna per elemen tetap. Return slot yang benar-benar dilepas dari sedikitnya satu elemen."""
+    from material_model import PENANDA, dari_model
+
+    dilepas = set()
+    if not slots:
+        return dilepas
+    for r in conn.execute("SELECT id, material FROM elemen_proyek WHERE proyek_id = ? AND material IS NOT NULL",
+                          (proyek_id,)).fetchall():
+        if not dari_model(r["material"]):
+            continue
+        data = _baca(r["material"])
+        sisa = {k: v for k, v in data.items() if k not in slots}
+        if sisa != data:
+            dilepas |= set(data) & slots
+            teks = json.dumps(sisa, ensure_ascii=False) if set(sisa) - {PENANDA} else None
+            conn.execute("UPDATE elemen_proyek SET material = ? WHERE id = ?", (teks, r["id"]))
+    return dilepas
+
+
 def ubah_pilihan(proyek_id: int, perubahan: dict) -> dict:
     """Ubah sebagian pilihan material proyek; slot lain tetap seperti pilihan proyek saat ini (simpan_pilihan
     mengganti seluruh pilihan: slot yang tidak disebut kembali ke bawaan)."""
-    return simpan_pilihan(proyek_id, {**muat_pilihan(proyek_id), **perubahan})
+    return simpan_pilihan(proyek_id, {**muat_pilihan(proyek_id), **perubahan}, slot_diminta=set(perubahan))
 
 
 def _ganti_baris(conn, syarat: str, args: tuple, slot: str, kunci: str, id_kode: dict) -> int:
@@ -297,6 +347,8 @@ def simpan_material_elemen_banyak(elemen_ids: list, pilihan: dict) -> dict:
     """Pilihan khusus untuk beberapa elemen sekaligus (mis. semua kolom yang tersaring di Kebutuhan Bahan), dalam
     satu transaksi. Kayu / triplek bekisting juga dapat dipilih per elemen. Return {"berubah": [slot], "baris": n,
     "elemen": jumlah elemen yang berubah}."""
+    from material_model import dari_model
+
     tidak_dikenal = [k for k in pilihan if k not in SLOT]
     if tidak_dikenal:
         raise ValueError(f"Pilihan material tidak dikenal: {', '.join(tidak_dikenal)}")
@@ -316,7 +368,11 @@ def simpan_material_elemen_banyak(elemen_ids: list, pilihan: dict) -> dict:
             proyek = proyek_cache[proyek_id]
             lama = {**proyek, **pilihan_elemen(el["material"])}
             khusus = {**pilihan_elemen(el["material"]), **pilihan}
-            khusus = {k: v for k, v in khusus.items() if v != proyek[k] and any(o.kunci == v for o in SLOT[k].opsi)}
+            # pilihan yang sama dengan proyek tidak disimpan, kecuali menggantikan tebakan bahan dari nama model (Q7):
+            # tanpa disimpan, tebakan itu muncul lagi saat dihitung ulang
+            tebakan = pilihan_elemen(el["material"]) if dari_model(el["material"]) else {}
+            khusus = {k: v for k, v in khusus.items()
+                      if (v != proyek[k] or (k in tebakan and k in pilihan)) and any(o.kunci == v for o in SLOT[k].opsi)}
             baru = {**proyek, **khusus}
             berubah = [k for k in SLOT if baru[k] != lama[k]]
             if not berubah:

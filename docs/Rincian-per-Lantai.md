@@ -74,7 +74,8 @@ ditulis.
 - Sumber daya varian harga (mis. "Pekerja (Galian Tanah)") digabung dengan sumber daya dasarnya.
 
 **Catatan berat besi:**
-- Di bagian III, berat per diameter adalah hasil Rumus 2.33 dan sudah termasuk sisa potongan 5%.
+- Di bagian III, berat per diameter adalah hasil Rumus 2.33 berupa berat bersih terpasang; sisa potong 2–5% sudah
+  ada di koefisien baja analisa HSPK sehingga tidak dihitung dua kali.
 - Di bagian IV, baja tulangan mengikuti koefisien AHSP: 1,05 kg per kg pembesian untuk kolom/balok/sloof, dan 1,02 kg per kg pembesian untuk pelat/fondasi.
 
 ## Export

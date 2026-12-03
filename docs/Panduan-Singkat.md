@@ -68,4 +68,4 @@ Pilih **Tidak dihitung** untuk elemen yang sudah termasuk pekerjaan lain atau di
 dihitung ulang langsung (termasuk cat dinding di balik cladding), dan pilihan tetap berlaku saat IFC dibaca ulang.
 
 Semua perubahan bisa dibatalkan dengan **Urungkan** (Ctrl+Z). Pengaturan lain ada di menu **Proyek ▾**: biaya
-tidak langsung, tipe penulangan, parameter aturan, hitung ulang dari IFC, serta simpan/duplikat proyek.
+pendukung & PPN (SMKK, mobilisasi, biaya pemilik, status pajak), tipe penulangan, parameter aturan, hitung ulang dari IFC, serta simpan/duplikat proyek.

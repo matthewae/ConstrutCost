@@ -14,7 +14,8 @@ DB_PATH = path_database()
 # Harga satuan pekerjaan = (jumlah bahan + upah + alat) x (1 + BUK_RATE).
 BUK_RATE = 0.10
 
-# KF-11: PPN 11% otomatis pada total biaya, tanpa opsi ubah oleh pengguna.
+# KF-11: tarif PPN efektif bawaan = 12% × DPP nilai lain 11/12 = 11% (PMK No. 131 Tahun 2024), untuk pelaksana PKP.
+# Status pajak lain (bukan PKP, membangun sendiri) dipilih per proyek: biaya_repository.STATUS_PPN.
 PPN_RATE = 0.11
 
 

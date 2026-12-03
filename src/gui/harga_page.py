@@ -8,6 +8,8 @@ Tab "Analisa Pekerjaan": analisa harga satuan (AHSP) setiap pekerjaan: koefisien
                          jumlah bahan/upah/alat, BUK, dan harga satuan. Komponen tambahan (mis. alat)
                          bisa ditambahkan.
 "Terapkan ke Estimasi" menghitung ulang subtotal semua proyek dengan harga terbaru.
+K4: harga yang janggal (salah satuan / salah ketik di data HSPK) ditandai "Periksa harga" dan didaftar lewat pita
+peringatan; data tidak pernah diubah otomatis (database/kewajaran_harga.py).
 """
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -53,7 +55,9 @@ from database.harga_repository import (
     terapkan_ke_estimasi,
     ubah_sumber_daya,
 )
+from database.kewajaran_harga import peta_temuan, periksa_harga
 from gui import tema
+from gui.kewajaran_dialog import KewajaranDialog
 
 SATUAN_UMUM = ["kg", "m3", "m2", "m'", "buah", "lembar", "batang", "liter", "sak", "unit", "set", "OH", "jam", "hari"]
 SEMUA_JENIS = "Semua jenis"
@@ -121,6 +125,9 @@ class HargaPage(QWidget):
 
         self.banner = tema.Banner("info")
         root.addWidget(self.banner)
+        self.banner_kewajaran = tema.Banner("peringatan")
+        root.addWidget(self.banner_kewajaran)
+        self._temuan = []
 
         # --- Tab segmen ---
         baris_tab = QHBoxLayout()
@@ -161,9 +168,10 @@ class HargaPage(QWidget):
             self.tab_dasar.muat()
 
     def muat(self):
+        self._perbarui_kewajaran(segarkan=False)
         self.tab_dasar.muat()
         self.tab_analisa.muat()
-        self._perbarui_banner()
+        self._perbarui_banner(kewajaran=False)
 
     def fokus_pekerjaan(self, pekerjaan_id):
         self.ganti_tab(self.TAB_ANALISA)
@@ -177,7 +185,9 @@ class HargaPage(QWidget):
     def _setelah_harga_berubah(self):
         self._perbarui_banner()
 
-    def _perbarui_banner(self):
+    def _perbarui_banner(self, kewajaran: bool = True):
+        if kewajaran:
+            self._perbarui_kewajaran()
         n = jumlah_estimasi_kedaluwarsa()
         if n:
             self.banner.tampilkan(
@@ -188,10 +198,34 @@ class HargaPage(QWidget):
         else:
             self.banner.hide()
 
+    def _perbarui_kewajaran(self, segarkan: bool = True):
+        """K4: periksa ulang kewajaran harga; tandai baris tabel dan tampilkan pita peringatan."""
+        self._temuan = periksa_harga()
+        peta = peta_temuan(self._temuan)
+        self.tab_dasar.set_peta(peta, segarkan)
+        self.tab_analisa.set_peta(peta, segarkan)
+        n_sd = sum(t["jenis"] == "sumber_daya" for t in self._temuan)
+        n_pk = len(self._temuan) - n_sd
+        if not self._temuan:
+            self.banner_kewajaran.hide()
+            return
+        bagian = [f"{n_sd} harga dasar" if n_sd else "", f"{n_pk} analisa pekerjaan" if n_pk else ""]
+        self.banner_kewajaran.tampilkan(
+            f"{' dan '.join(b for b in bagian if b)} perlu diperiksa kewajarannya (mis. salah satuan atau salah "
+            "ketik di data HSPK). Harga tidak diubah otomatis.",
+            "Lihat Daftar",
+            self.lihat_kewajaran,
+        )
+
+    def lihat_kewajaran(self):
+        dlg = KewajaranDialog(self._temuan, self)
+        dlg.buka.connect(lambda jenis, i: self.fokus_sumber_daya(i) if jenis == "sumber_daya" else self.fokus_pekerjaan(i))
+        dlg.exec()
+
     def terapkan(self):
         """UC-04 langkah 9-10: hitung ulang total estimasi dengan harga terbaru."""
         n = terapkan_ke_estimasi()
-        self._perbarui_banner()
+        self._perbarui_banner(kewajaran=False)
         tema.toast(self, f"Harga terbaru diterapkan pada {n} baris estimasi")
         self.harga_diterapkan.emit()
 
@@ -207,6 +241,7 @@ class TabHargaDasar(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._semua = []
+        self._peta = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -263,6 +298,13 @@ class TabHargaDasar(QWidget):
         QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: (self.kolom_cari.setFocus(), self.kolom_cari.selectAll()))
         self.muat()
 
+    def set_peta(self, peta: dict, segarkan: bool = True):
+        """K4: {(jenis, id): temuan} harga yang perlu diperiksa."""
+        lama = {k: v["catatan"] for k, v in self._peta.items()}
+        self._peta = peta
+        if segarkan and lama != {k: v["catatan"] for k, v in peta.items()}:
+            self._isi_tabel()
+
     def muat(self, pilih_id=None):
         pilih_id = pilih_id if pilih_id is not None else self._id_terpilih()
         self._semua = daftar_sumber_daya()
@@ -303,7 +345,13 @@ class TabHargaDasar(QWidget):
             self.tabel.setItem(i, 2, tema.sel(sd["merk"] or "-", warna=tema.W["teks_redup"] if not sd["merk"] else None))
             self.tabel.setItem(i, 3, tema.sel(sd["satuan"], "tengah", tema.W["teks_redup"]))
             self.tabel.setItem(i, 4, tema.sel(tema.format_rupiah(sd["harga"], 2 if sd["harga"] < 100 else 0), "kanan", tebal=True, urut=sd["harga"]))
-            self.tabel.setItem(i, 5, tema.sel(f"●  {status}", warna=warna_status))
+            periksa = self._peta.get(("sumber_daya", sd["id"]))
+            if periksa:  # K4
+                self.tabel.setItem(i, 5, tema.sel(
+                    "▲  Periksa harga", warna=tema.W["peringatan"], tebal=True,
+                    tooltip=f"Status: {status}\n{periksa['catatan']}\nAcuan: {periksa['acuan']}"))
+            else:
+                self.tabel.setItem(i, 5, tema.sel(f"●  {status}", warna=warna_status))
             n = sd["jumlah_pekerjaan"]
             self.tabel.setItem(i, 6, tema.sel(f"{n} pekerjaan" if n else "-", "kanan", tema.W["teks_redup"], urut=n))
         self.tabel.setSortingEnabled(True)
@@ -335,7 +383,7 @@ class TabHargaDasar(QWidget):
         sid = self._id_terpilih()
         sd = next((s for s in self._semua if s["id"] == sid), None)
         if sd:
-            self.editor.tampilkan(sd)
+            self.editor.tampilkan(sd, self._peta.get(("sumber_daya", sd["id"])))
         else:
             self.editor.kosongkan()
 
@@ -414,6 +462,8 @@ class PanelEditorHarga(QFrame):
         f.addLayout(form)
         self.label_bawaan = tema.label("", "infoKecil", wrap=True)
         f.addWidget(self.label_bawaan)
+        self.label_periksa = tema.label("", "peringatan", wrap=True)  # K4
+        f.addWidget(self.label_periksa)
         self.label_galat = tema.label("", "galat", wrap=True)
         self.label_galat.hide()
         f.addWidget(self.label_galat)
@@ -459,8 +509,14 @@ class PanelEditorHarga(QFrame):
         self.form.hide()
         self.kosong.show()
 
-    def tampilkan(self, sd: dict):
+    def tampilkan(self, sd: dict, periksa: dict | None = None):
         self._sd = sd
+        self.label_periksa.setVisible(bool(periksa))
+        if periksa:
+            self.label_periksa.setText(
+                f"▲ Perlu diperiksa: {periksa['catatan']}."
+                + (f" Acuan: {periksa['acuan']}." if periksa["acuan"] else "")
+                + " Ubah bila memang keliru; bila benar (mis. bahan khusus), abaikan peringatan ini.")
         self.kosong.hide()
         self.form.show()
         self.label_galat.hide()
@@ -549,6 +605,7 @@ class TabAnalisa(QWidget):
         super().__init__(parent)
         self._semua = []
         self._komponen = []
+        self._peta = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -595,9 +652,12 @@ class TabAnalisa(QWidget):
         )
         self.label_judul = tema.label("Pilih satu pekerjaan di tabel.", "judulPanel", wrap=True)
         self.label_catatan = tema.label("", "infoKecil", wrap=True)
+        self.label_periksa = tema.label("", "peringatan", wrap=True)  # K4
+        self.label_periksa.hide()
         p.addWidget(self.label_kode)
         p.addWidget(self.label_judul)
         p.addWidget(self.label_catatan)
+        p.addWidget(self.label_periksa)
         p.addWidget(self.legenda)
         self.tabel_komponen = QTableWidget()
         tema.siapkan_tabel(
@@ -635,6 +695,14 @@ class TabAnalisa(QWidget):
         self._pekerjaan = None
         self.muat()
 
+    def set_peta(self, peta: dict, segarkan: bool = True):
+        """K4: {(jenis, id): temuan}; analisa ditandai, komponen harga dasar yang janggal diwarnai."""
+        lama = {k: v["catatan"] for k, v in self._peta.items()}
+        self._peta = peta
+        if segarkan and lama != {k: v["catatan"] for k, v in peta.items()}:
+            self._isi_tabel()
+            self._tampilkan_analisa()
+
     def muat(self):
         pilih = self._pekerjaan["id"] if self._pekerjaan else None
         self._semua = daftar_pekerjaan()
@@ -664,7 +732,11 @@ class TabAnalisa(QWidget):
             self.tabel.setItem(i, 0, tema.sel(p["kode_ahsp"], warna=tema.W["teks_redup"], data=p["id"]))
             self.tabel.setItem(i, 1, tema.sel(p["nama_pekerjaan"], tooltip=f"{p['kategori']} — {p['nama_pekerjaan']}"))
             self.tabel.setItem(i, 2, tema.sel(p["satuan"], "tengah", tema.W["teks_redup"]))
-            self.tabel.setItem(i, 3, tema.sel(tema.format_rupiah(p["harga_satuan"]), "kanan", tebal=True, urut=p["harga_satuan"]))
+            periksa = self._peta.get(("pekerjaan", p["id"]))
+            self.tabel.setItem(i, 3, tema.sel(
+                ("▲ " if periksa else "") + tema.format_rupiah(p["harga_satuan"]), "kanan", tebal=True,
+                warna=tema.W["peringatan"] if periksa else None, urut=p["harga_satuan"],
+                tooltip=f"Perlu diperiksa: {periksa['catatan']}" if periksa else None))
         self.tabel.setSortingEnabled(True)
         self.tabel.blockSignals(False)
         self.label_jumlah.setText(f"{len(baris)} pekerjaan")
@@ -691,6 +763,7 @@ class TabAnalisa(QWidget):
             self.label_kode.setText("ANALISA HARGA SATUAN")
             self.label_judul.setText("Pilih satu pekerjaan di tabel.")
             self.label_catatan.setText("")
+            self.label_periksa.hide()
             self.tabel_komponen.setRowCount(0)
             self._komponen = []
             self._perbarui_tombol()
@@ -699,6 +772,14 @@ class TabAnalisa(QWidget):
         self.label_judul.setText(p["nama_pekerjaan"])
         self.label_catatan.setText(p["catatan"] or "")
         self._komponen = analisa_pekerjaan(p["id"])
+        periksa = self._peta.get(("pekerjaan", p["id"]))
+        janggal = [k for k in self._komponen if ("sumber_daya", k["sumber_daya_id"]) in self._peta]
+        teks = [f"▲ Analisa perlu diperiksa: {periksa['catatan']}."] if periksa else []
+        if janggal:
+            teks.append("▲ Harga dasar perlu diperiksa: "
+                        + ", ".join(_nama_tampil(k["nama_komponen"]) for k in janggal) + " (klik dua kali untuk membuka).")
+        self.label_periksa.setText("\n".join(teks))
+        self.label_periksa.setVisible(bool(teks))
         t = self.tabel_komponen
         t.setRowCount(len(self._komponen))
         for i, k in enumerate(self._komponen):
@@ -711,7 +792,11 @@ class TabAnalisa(QWidget):
             )
             t.setItem(i, 0, it_nama)
             t.setItem(i, 1, tema.sel(f"{tema.format_angka(k['koefisien'], 4)} {k['satuan']}", "kanan"))
-            t.setItem(i, 2, tema.sel(tema.format_rupiah(k["harga_satuan"]), "kanan", tema.W["teks_redup"]))
+            janggal_k = self._peta.get(("sumber_daya", k["sumber_daya_id"]))
+            t.setItem(i, 2, tema.sel(
+                ("▲ " if janggal_k else "") + tema.format_rupiah(k["harga_satuan"]), "kanan",
+                tema.W["peringatan"] if janggal_k else tema.W["teks_redup"],
+                tooltip=f"Perlu diperiksa: {janggal_k['catatan']}" if janggal_k else None))
             t.setItem(i, 3, tema.sel(tema.format_rupiah(k["jumlah"]), "kanan", tebal=True))
 
         def baris(kiri, kanan, kuat=False):

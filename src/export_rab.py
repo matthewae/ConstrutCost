@@ -4,14 +4,15 @@ Format RAB lengkap untuk export Excel (KF-8 / KF-13 / KF-17), mengikuti susunan 
     REKAP ──> RAB ──SUMIFS──> ANALISA ──VLOOKUP──> HARGA
                 └── biaya umum & keuntungan, PPN dari ASUMSI
 
-- REKAP           : jumlah per bagian pekerjaan dipecah upah / bahan / alat, bobot, biaya tidak langsung,
-                    PPN, total, pembulatan, terbilang.
+- REKAP           : A jumlah per bagian pekerjaan dipecah upah / bahan / alat dan bobot; B pekerjaan pendukung
+                    konstruksi (SMKK, mobilisasi); C = A + B; D PPN (status pajak pelaksana); E = C + D; F biaya
+                    pendukung pemilik; total, pembulatan, terbilang, dan daftar "belum termasuk".
 - RAB             : volume × harga satuan; harga satuan = (HS upah + HS bahan + HS alat) × (1 + biaya umum &
                     keuntungan). HS diambil dari ANALISA (koefisien × harga dasar).
 - ANALISA         : komponen tiap analisa pekerjaan yang dipakai proyek (koefisien = input biru).
 - HARGA           : harga dasar upah / bahan / alat yang dipakai (input biru, boleh disesuaikan hasil survei).
 - VOLUME_TAMBAHAN : pekerjaan yang diisi pengguna dari katalog HSPK (tidak dari model).
-- ASUMSI          : biaya umum & keuntungan, PPN, parameter aturan proyek, pilihan material.
+- ASUMSI          : biaya umum & keuntungan, tarif PPN, parameter aturan proyek, pilihan material, lingkup.
 - Rekap_Volume, Rekap_Besi, BBS, Detail_Elemen: kuantitas per item, pembesian per kelompok & diameter,
                     daftar tulangan per elemen, dan rincian per elemen (dengan pemeriksaan selisih ke RAB).
 
@@ -22,10 +23,12 @@ ubah satu harga di HARGA atau satu koefisien di ANALISA, maka RAB dan REKAP ikut
 import re
 from collections import defaultdict
 
+from aktivitas import rp
+from database.biaya_repository import belum_termasuk
 from database.estimasi_repository import BUK_RATE, PPN_RATE
 from kebutuhan_lantai import AWALAN_STRUKTUR, label_grup_struktur
 from rab_rinci import urutan_kategori
-from rules.penulangan import FAKTOR_SISA, berat_per_m, label_d
+from rules.penulangan import berat_per_m, label_d
 
 BIRU, HIJAU, PUTIH, ABU = "0000FF", "008000", "FFFFFF", "595959"
 HEADER, SEKSI, HSP = "1F3B57", "DCE6F0", "FFF2CC"
@@ -38,6 +41,20 @@ URUT_JENIS = ("upah", "bahan", "alat")
 BARIS_HEADER = 4  # sheet RAB, ANALISA, HARGA: judul baris 1-3, kepala tabel baris 4 (freeze C5)
 ASUMSI_OVH, ASUMSI_PPN = "ASUMSI!$C$5", "ASUMSI!$C$6"
 MODEL_IFC = "dari model IFC"
+
+
+def _komponen_pendukung(ring: dict) -> tuple:
+    """(persen konstruksi, tetap konstruksi, persen pemilik, tetap pemilik) untuk rumus total di Excel:
+    total = (A × (1 + persen_k) + tetap_k) × (1 + PPN) + A × persen_p + tetap_p."""
+    def jumlah(items, jenis):
+        return sum(b["nilai"] for b in items if b["jenis"] == jenis)
+
+    k, p = ring.get("item_konstruksi") or [], ring.get("item_pemilik") or []
+    return jumlah(k, "persen") / 100, jumlah(k, "nilai"), jumlah(p, "persen") / 100, jumlah(p, "nilai")
+
+
+def _label_ppn(ring: dict) -> str:
+    return ring.get("label_ppn") or f"PPN {PPN_RATE:.0%}"
 
 
 
@@ -302,14 +319,16 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
                 ws.cell(x, C["bobot"], f"=IF(${CJ}${rA}=0,0,{CJ}{x}/${CJ}${rA})").number_format = "0.00%"
     r += 1
     if not opsi.rekap:  # tanpa sheet REKAP: total lengkap ditulis di bawah RAB
-        pct = sum(b["nilai"] for b in ring["item_tidak_langsung"] if b["jenis"] == "persen") / 100
-        tetap = sum(b["nilai"] for b in ring["item_tidak_langsung"] if b["jenis"] == "nilai")
+        pk, tk, pp, tp = _komponen_pendukung(ring)
+        r0 = r
         for teks, rumus in (
-            ("BIAYA TIDAK LANGSUNG (B)", f"={CJ}{rA}*{pct!r}+{tetap!r}"),
-            ("JUMLAH (A + B)", f"={CJ}{rA}+{CJ}{r}"),
-            (f"PPN {PPN_RATE:.0%}", f"={CJ}{r + 1}*{ASUMSI_PPN}"),
-            ("TOTAL", f"={CJ}{r + 1}+{CJ}{r + 2}"),
-            ("TOTAL DIBULATKAN", f"=ROUNDDOWN({CJ}{r + 3},-3)"),
+            ("PEKERJAAN PENDUKUNG KONSTRUKSI: SMKK, MOBILISASI (B)", f"={CJ}{rA}*{pk!r}+{tk!r}"),
+            ("JUMLAH HARGA KONSTRUKSI (C = A + B)", f"={CJ}{rA}+{CJ}{r0}"),
+            (f"{_label_ppn(ring).upper()} (D)", f"={CJ}{r0 + 1}*{ASUMSI_PPN}"),
+            ("TOTAL BIAYA KONSTRUKSI (E = C + D)", f"={CJ}{r0 + 1}+{CJ}{r0 + 2}"),
+            ("BIAYA PENDUKUNG PEMILIK (F)", f"={CJ}{rA}*{pp!r}+{tp!r}"),
+            ("TOTAL BIAYA PROYEK (E + F)", f"={CJ}{r0 + 3}+{CJ}{r0 + 4}"),
+            ("TOTAL DIBULATKAN", f"=ROUNDDOWN({CJ}{r0 + 5},-3)"),
         ):
             baris_seksi(ws, r, n, fill=fill_hsp if teks == "TOTAL DIBULATKAN" else None)
             ws.cell(r, C["uraian"], teks).alignment = kanan
@@ -365,40 +384,61 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
         for x in range(awal, r + 1):
             sel(wr, x, 7, f"=IF($C${rA_rekap}=0,0,C{x}/$C${rA_rekap})", "0.0%", f9b if x == rA_rekap else f9)
         r += 1
-        baris_seksi(wr, r, 7)
-        wr.cell(r, 1, "B").alignment = tengah
-        wr.cell(r, 2, "BIAYA TIDAK LANGSUNG")
+
+        def blok(r, huruf, judul_blok, items, kosong):
+            """Kelompok biaya pendukung (B atau F): baris item lalu Jumlah. Return baris Jumlah."""
+            baris_seksi(wr, r, 7)
+            wr.cell(r, 1, huruf).alignment = tengah
+            wr.cell(r, 2, judul_blok)
+            r += 1
+            awal_b = r
+            for i, b in enumerate(items, 1):
+                sel(wr, r, 1, i, al=tengah)
+                for c in range(4, 7):
+                    sel(wr, r, c)
+                if b["jenis"] == "persen":
+                    sel(wr, r, 2, f"{b['uraian']} ({b['nilai']:g}% × A)".replace(".", ","), al=bungkus)
+                    sel(wr, r, 7, b["nilai"] / 100, "0.00%", f9in)
+                    sel(wr, r, 3, f"=$C${rA_rekap}*G{r}", RP)
+                else:
+                    sel(wr, r, 2, b["uraian"], al=bungkus)
+                    sel(wr, r, 3, b["nilai"], RP, f9in)
+                    sel(wr, r, 7)
+                r += 1
+            if not items:
+                for c in range(1, 8):
+                    sel(wr, r, c)
+                wr.cell(r, 2, kosong).font = f9ket
+                wr.cell(r, 2).alignment = bungkus
+                wr.cell(r, 3, 0).number_format = RP
+                r += 1
+            baris_seksi(wr, r, 7, fill=None)
+            wr.cell(r, 2, f"Jumlah {huruf}").alignment = kanan
+            wr.cell(r, 3, f"=SUM(C{awal_b}:C{r - 1})").number_format = RP
+            return r
+
+        rB = blok(r, "B", "PEKERJAAN PENDUKUNG KONSTRUKSI (SMKK, MOBILISASI; DIKENAI PPN)", ring["item_konstruksi"],
+                  "Belum diisi. Biaya Penerapan SMKK wajib dianggarkan (Permen PUPR 8/2023 Pasal 22); isi di "
+                  "aplikasi: Biaya Pendukung & PPN.")
+        r = rB + 1
+        rC, rD, rE = r, r + 1, r + 2
+        for huruf, teks, rumus in (
+            ("C", "JUMLAH HARGA KONSTRUKSI (A + B)", f"=C{rA_rekap}+C{rB}"),
+            ("D", _label_ppn(ring).upper() + " × C", f"=C{rC}*{ASUMSI_PPN}"),
+            ("E", "TOTAL BIAYA KONSTRUKSI (C + D)", f"=C{rC}+C{rD}"),
+        ):
+            sel(wr, r, 1, huruf, font=f9b, al=tengah)
+            sel(wr, r, 2, teks, font=f9b, al=kanan)
+            sel(wr, r, 3, rumus, RP, f9b)
+            r += 1
         r += 1
-        awal_b = r
-        for i, b in enumerate(ring["item_tidak_langsung"], 1):
-            sel(wr, r, 1, i, al=tengah)
-            for c in range(4, 7):
-                sel(wr, r, c)
-            if b["jenis"] == "persen":
-                sel(wr, r, 2, f"{b['uraian']} ({b['nilai']:g}% × A)".replace(".", ","))
-                sel(wr, r, 7, b["nilai"] / 100, "0.00%", f9in)
-                sel(wr, r, 3, f"=$C${rA_rekap}*G{r}", RP)
-            else:
-                sel(wr, r, 2, b["uraian"])
-                sel(wr, r, 3, b["nilai"], RP, f9in)
-                sel(wr, r, 7)
-            r += 1
-        if not ring["item_tidak_langsung"]:
-            for c in range(1, 8):
-                sel(wr, r, c)
-            wr.cell(r, 2, "Tidak ada (dapat diisi di aplikasi: Biaya Tidak Langsung)").font = f9ket
-            wr.cell(r, 3, 0).number_format = RP
-            r += 1
-        rB = r
-        baris_seksi(wr, r, 7, fill=None)
-        wr.cell(r, 2, "Jumlah B").alignment = kanan
-        wr.cell(r, 3, f"=SUM(C{awal_b}:C{r - 1})").number_format = RP
-        r += 2
+        rF = blok(r, "F", "BIAYA PENDUKUNG PEMILIK (DI LUAR KONTRAK KONSTRUKSI)", ring["item_pemilik"],
+                  "Tidak ada (perencanaan, pengawasan, perizinan PBG / SLF dapat diisi di aplikasi: Biaya Pendukung "
+                  "& PPN).")
+        r = rF + 2
         for teks, rumus, isi in (
-            ("JUMLAH (A + B)", f"=C{rA_rekap}+C{rB}", None),
-            (f"PPN {PPN_RATE:.0%}", f"=C{r}*{ASUMSI_PPN}", None),
-            ("TOTAL", f"=C{r}+C{r + 1}", None),
-            ("TOTAL DIBULATKAN", f"=ROUNDDOWN(C{r + 2},-3)", fill_hsp),
+            ("TOTAL BIAYA PROYEK (E + F)", f"=C{rE}+C{rF}", None),
+            ("TOTAL DIBULATKAN", f"=ROUNDDOWN(C{r},-3)", fill_hsp),
         ):
             sel(wr, r, 2, teks, font=f9b, al=kanan)
             sel(wr, r, 3, rumus, RP, f9b, fill=isi)
@@ -407,10 +447,20 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
         wr.cell(r, 1, f"Terbilang: {ring['terbilang']}").font = Font(name=F, size=9, bold=True, italic=True)
         r += 2
         for teks in (
-            f"Biaya umum & keuntungan {BUK_RATE:.0%} sudah termasuk dalam harga satuan (sheet ASUMSI).",
+            f"Biaya umum & keuntungan {BUK_RATE:.0%} sudah termasuk dalam harga satuan (sheet ASUMSI); menurut Permen "
+            "PUPR 8/2023 Pasal 11 komponen inilah yang disebut biaya tidak langsung.",
+            f"{ring.get('keterangan_ppn') or _label_ppn(ring)}. Tarif dapat disesuaikan di sheet ASUMSI.",
+            "Biaya pendukung pemilik diisi sudah termasuk pajak kontraknya masing-masing, sehingga tidak dikenai PPN "
+            "konstruksi.",
             "Pecahan upah / bahan / alat tidak mencakup pekerjaan berharga khusus pengguna (harga satuan biru di RAB).",
-            "Pekerjaan yang tidak ada di model (mis. MEP, perizinan) dapat ditambahkan dari katalog HSPK di aplikasi.",
+            "Pekerjaan yang tidak ada di model (mis. MEP) dapat ditambahkan dari katalog HSPK di aplikasi.",
         ):
+            wr.cell(r, 1, f"• {teks}").font = f9ket
+            r += 1
+        r += 1
+        wr.cell(r, 1, "BELUM TERMASUK DALAM ESTIMASI INI").font = f9b
+        r += 1
+        for teks in belum_termasuk(ring):
             wr.cell(r, 1, f"• {teks}").font = f9ket
             r += 1
         cetak(wr, hdr, f"A{hdr + 1}")
@@ -509,12 +559,14 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
     for i, (nama, nilai, ket) in enumerate((
         ("Biaya umum & keuntungan (atas upah + bahan + alat)", BUK_RATE,
          "Struktur HSPK / AHSP (Permen PUPR No. 8 Tahun 2023: maksimal 15%); seragam untuk semua pekerjaan"),
-        ("PPN", PPN_RATE, "Pajak pertambahan nilai atas jumlah biaya langsung + tidak langsung"),
+        ("PPN (tarif efektif atas C = biaya langsung + pekerjaan pendukung konstruksi)", ring.get("tarif_ppn", PPN_RATE),
+         (ring.get("keterangan_ppn") or "PPN 12% × DPP nilai lain 11/12 (PMK 131/2024)")
+         + ". Status pajak pelaksana diatur di aplikasi: Biaya Pendukung & PPN"),
     ), 1):
         r = BARIS_HEADER + i
         sel(wa, r, 1, i, al=tengah)
-        sel(wa, r, 2, nama)
-        sel(wa, r, 3, nilai, "0%", f9in)
+        sel(wa, r, 2, nama, al=bungkus)
+        sel(wa, r, 3, nilai, "0.0%", f9in)
         sel(wa, r, 4, ket, al=bungkus)
     r = BARIS_HEADER + 4
     param = data.get("parameter") or []
@@ -553,13 +605,39 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
             sel(wa, r, 4, f"{label} (HSPK {kode})" if kode else label)
             r += 1
         r += 1
+    baris_seksi(wa, r, 4)
+    wa.cell(r, 2, "Belum termasuk dalam estimasi ini (lingkup estimasi biaya awal)")
+    r += 1
+    for teks in belum_termasuk(ring):
+        sel(wa, r, 1)
+        sel(wa, r, 2, teks, al=bungkus)
+        sel(wa, r, 3, "belum termasuk", al=kanan)
+        sel(wa, r, 4)
+        r += 1
+    r += 1
+    janggal = data.get("harga_perlu_dicek") or []
+    if janggal:  # K4: hanya peringatan, harga di ANALISA / HARGA tidak diubah
+        baris_seksi(wa, r, 4)
+        wa.cell(r, 2, "Harga yang perlu diperiksa (pemeriksaan kewajaran otomatis; harga tidak diubah)")
+        r += 1
+        for t in janggal:
+            sel(wa, r, 1)
+            sel(wa, r, 2, f"{t['nama']} ({t['satuan']}): {t['catatan']}", al=bungkus)
+            sel(wa, r, 3, t["harga"], RP if t["harga"] >= 100 else "#,##0.00", al=kanan)
+            sel(wa, r, 4, f"Pembanding {rp(t['harga_acuan'])}/{t['satuan']} ({t['acuan']}). Dipakai {rp(t['biaya'])} "
+                          f"di proyek ini; biaya langsung {'turun' if t['selisih'] >= 0 else 'naik'} {rp(abs(t['selisih']))} bila "
+                          "disamakan dengan pembanding (uji sensitivitas, bukan koreksi).", al=bungkus)
+            r += 1
+        r += 1
     for teks in (
         "Volume dari model IFC (quantity set / geometri) dan aturan IF-THEN CostStruct; edit manual ditandai biru.",
         "Elemen yang dimodelkan langsung (tulangan, urugan pasir, lantai kerja, aanstamping, keramik dinding) "
         "menggantikan hasil turunan aturan agar tidak terhitung ganda.",
-        "Pembesian: tulangan model (IfcReinforcingBar) bila ada, selain itu dari tipe penulangan; berat termasuk "
-        f"sisa potongan {FAKTOR_SISA - 1:.0%}.",
-        "Total = (biaya langsung + biaya tidak langsung) + PPN, dibulatkan ke bawah per Rp 1.000.",
+        "Pembesian: tulangan model (IfcReinforcingBar) bila ada, selain itu dari tipe penulangan; berat bersih "
+        "terpasang (sisa potong 2–5% sudah ada di koefisien baja analisa HSPK, tidak dihitung dua kali).",
+        "Total = (biaya langsung + pekerjaan pendukung konstruksi) × (1 + PPN) + biaya pendukung pemilik, dibulatkan "
+        "ke bawah per Rp 1.000 (struktur Permen PUPR 8/2023: SMKK pokok pekerjaan tersendiri, PPN atas nilai "
+        "konstruksi).",
         "Ubahan harga / koefisien di Excel mengalir ke ANALISA, RAB, REKAP, dan Detail_Elemen. Sheet lampiran "
         "(RAB Rinci, per lantai, kebutuhan bahan) memakai harga saat export; hitung ulang di aplikasi untuk memperbaruinya.",
     ):
@@ -604,17 +682,16 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
         r += 1
         ra = kol_jml[pf["aktif"]]
         baris_beda = r
-        ring = data["ringkasan"]
-        pct = sum(b_["nilai"] for b_ in ring["item_tidak_langsung"] if b_["jenis"] == "persen") / 100
-        tetap = sum(b_["nilai"] for b_ in ring["item_tidak_langsung"] if b_["jenis"] == "nilai")
+        pk, tk, pp, tp = _komponen_pendukung(data["ringkasan"])
         for teks, fungsi, tebal in (
             ("Jumlah pekerjaan yang berbeda", lambda c, r_: f"=SUM({L(c)}{awal}:{L(c)}{akhir})", False),
             ("Biaya langsung (A) = A di RAB − pekerjaan berbeda jenis ● + pekerjaan berbeda jenis ini",
              lambda c, r_: f"={ref_A}-${L(ra)}${baris_beda}+{L(c)}{baris_beda}", True),
             ("Beda biaya langsung terhadap jenis ●",
              lambda c, r_: f"={L(c)}{baris_beda + 1}-${L(ra)}${baris_beda + 1}", False),
-            ("Total (A + biaya tidak langsung) + PPN, dibulatkan",
-             lambda c, r_: f"=ROUNDDOWN(({L(c)}{baris_beda + 1}*(1+{pct!r})+{tetap!r})*(1+{ASUMSI_PPN}),-3)", True),
+            ("Total ((A + pendukung konstruksi) + PPN + pendukung pemilik), dibulatkan",
+             lambda c, r_: (f"=ROUNDDOWN(({L(c)}{baris_beda + 1}*(1+{pk!r})+{tk!r})*(1+{ASUMSI_PPN})"
+                            f"+{L(c)}{baris_beda + 1}*{pp!r}+{tp!r},-3)"), True),
         ):
             sel(wf, r, 2, teks, font=f9b if tebal else f9, al=Alignment(horizontal="right", vertical="top",
                                                                         wrap_text=True))
@@ -682,7 +759,7 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
                 g["beton"] += v
         wbs = wb.create_sheet("Rekap_Besi")
         judul(wbs, "REKAP PEMBESIAN PER KELOMPOK ELEMEN & DIAMETER",
-              f"Berat (kg) termasuk sisa potongan {FAKTOR_SISA - 1:.0%}. Sumber: tulangan model IFC bila ada, selain itu "
+              "Berat (kg) bersih terpasang; sisa potong ada di koefisien baja HSPK. Sumber: tulangan model IFC bila ada, selain itu "
               "tipe penulangan (atau asumsi rasio kg/m³ bila penampang tidak diketahui).")
         kolom_d = [label_d(d) for d in diam] + (["Rasio (tanpa Ø)"] if ada_rasio else [])
         nd = len(kolom_d)
@@ -732,7 +809,7 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
 
         wbb = wb.create_sheet("BBS")
         judul(wbb, "DAFTAR TULANGAN PER ELEMEN (BAR BENDING SCHEDULE RINGKAS)",
-              f"Panjang bersih = berat ÷ {FAKTOR_SISA:g} ÷ berat per meter; berat total termasuk sisa potongan.")
+              "Panjang bersih = berat ÷ berat per meter; berat bersih terpasang (sisa potong di koefisien baja HSPK).")
         head(wbb, BARIS_HEADER, ["No", "Lantai", "Kelompok / Tipe", "Elemen (Induk)", "Diameter", "Uraian Tulangan",
                                  "Panjang Bersih (m)", "Berat/m (kg)", "Berat Total (kg)", "Sumber"],
              [5, 14, 26, 38, 9, 40, 12, 10, 12, 16])
@@ -747,7 +824,7 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
             sel(wbb, r, 4, x.get("nama_elemen") or "-", al=bungkus)
             sel(wbb, r, 5, label_d(d) if d else "-", al=tengah)
             sel(wbb, r, 6, x.get("uraian") or x["nama_pekerjaan"], al=bungkus)
-            sel(wbb, r, 7, f"=I{r}/{FAKTOR_SISA!r}/H{r}" if d else None, "#,##0.00")
+            sel(wbb, r, 7, f"=I{r}/H{r}" if d else None, "#,##0.00")
             sel(wbb, r, 8, berat_per_m(d) if d else None, "0.000")
             sel(wbb, r, 9, x["volume_pekerjaan"], KG)
             sel(wbb, r, 10, "Model IFC" if MODEL_IFC in (x.get("rumus") or "") else

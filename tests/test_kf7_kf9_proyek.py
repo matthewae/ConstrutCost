@@ -66,7 +66,7 @@ def test_hitung_ulang_dari_elemen_memakai_parameter_proyek(proyek):
     pid, conn = proyek
     fdn = _volume(conn, pid, "FDN.BATUKALI")
     bata = conn.execute(
-        "SELECT h.* FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id WHERE p.kode_ahsp = 'DND.BATA' "
+        "SELECT h.* FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id WHERE p.kode_ahsp LIKE 'DND.BATA%' "
         "ORDER BY h.id"
     ).fetchall()
     ubah_harga_baris([bata[0]["id"]], 400_000)
@@ -128,7 +128,8 @@ def test_simpan_dan_buka_file_proyek(proyek, tmp_path):
     with zipfile.ZipFile(path) as z:
         assert set(z.namelist()) == {"proyek.json", "model.ifc"}
         data = json.loads(z.read("proyek.json"))
-    assert "DND.BATA" in data["harga"] and data["harga"]["DND.BATA"]["komponen"]
+    bata = next(k for k in data["harga"] if k.startswith("DND.BATA"))  # varian bahan dari model ikut tersimpan
+    assert data["harga"][bata]["komponen"]
 
     folder = tmp_path / "komputer_lain"
     baru = buka_berkas(path, folder_ifc=folder)

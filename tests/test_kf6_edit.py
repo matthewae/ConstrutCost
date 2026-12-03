@@ -22,9 +22,11 @@ def proyek(db_sementara):
 
 
 def _baris(conn, kode):
+    """Baris hasil pekerjaan `kode`, termasuk varian bahannya (mis. DND.BATA~ringan20 dari material model)."""
     return conn.execute(
-        "SELECT h.* FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id WHERE p.kode_ahsp = ? ORDER BY h.id",
-        (kode,),
+        "SELECT h.* FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
+        "WHERE p.kode_ahsp = ? OR p.kode_ahsp LIKE ? ORDER BY h.id",
+        (kode, kode + "~%"),
     ).fetchall()
 
 
@@ -59,7 +61,8 @@ def test_harga_khusus_baris_tidak_ditimpa_terapkan_harga(proyek):
     ubah_harga_baris([b["id"]], None)
     r = conn.execute("SELECT * FROM hasil_estimasi WHERE id = ?", (b["id"],)).fetchone()
     assert r["harga_manual"] is None
-    assert r["subtotal_biaya"] == pytest.approx(10.0 * 370956, rel=1e-4)  # HSPK 3.6.4.2 bata ringan 10 cm (bawaan)
+    # dinding AC20 bermaterial "Leichtbeton" tebal 30 cm → bata ringan 20 cm dari model (Q7), bukan bawaan 10 cm
+    assert r["subtotal_biaya"] == pytest.approx(10.0 * 631512.3, rel=1e-4)
 
     with pytest.raises(NilaiTidakValid, match="lebih besar dari nol"):
         ubah_harga_baris([b["id"]], 0)

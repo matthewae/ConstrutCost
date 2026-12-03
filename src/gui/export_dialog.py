@@ -37,7 +37,6 @@ from PySide6.QtWidgets import (
 
 from dataclasses import replace
 
-from database.estimasi_repository import PPN_RATE
 from database.proyek_repository import get_proyek
 from database.preferensi_repository import folder_export, muat_preferensi, simpan_pilihan_export
 from aktivitas import catat
@@ -102,8 +101,8 @@ class ExportDialog(QDialog):
         kartu_layout.setSpacing(12)
         self._grid_kartu = kartu_layout
         self.kartu_subtotal = tema.KartuStat("A. Biaya Langsung")
-        self.kartu_btl = tema.KartuStat("B. Biaya Tidak Langsung")
-        self.kartu_ppn = tema.KartuStat(f"PPN {PPN_RATE:.0%}")
+        self.kartu_btl = tema.KartuStat("B. Biaya Pendukung")
+        self.kartu_ppn = tema.KartuStat("PPN")
         self.kartu_total = tema.KartuStat("Total RAB", utama=True)
         self._kartu_ringkas = (self.kartu_subtotal, self.kartu_btl, self.kartu_ppn, self.kartu_total)
         isi.addWidget(self.baris_kartu)
@@ -381,7 +380,9 @@ class ExportDialog(QDialog):
             )
             r = data["ringkasan"]
             self.kartu_subtotal.set_data(tema.format_rupiah(r["langsung"]))
-            self.kartu_btl.set_data(tema.format_rupiah(r["tidak_langsung"]))
+            self.kartu_btl.set_data(tema.format_rupiah(r["tidak_langsung"]),
+                                    "SMKK belum diisi" if not r["ada_smkk"] else "")
+            self.kartu_ppn.set_judul(r["label_ppn"])
             self.kartu_ppn.set_data(tema.format_rupiah(r["ppn"]))
             self.kartu_total.set_data(tema.format_rupiah(r["dibulatkan"]), "dibulatkan")
         except Exception as e:

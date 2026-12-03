@@ -951,6 +951,40 @@ def _lantai_kerja_fondasi(model, elemen: list, kotak: dict) -> None:
             f["info_fondasi"] = {**f["info_fondasi"], "lk_model": vol}
 
 
+def _rabat_di_bawah_pelat(elemen: list, kotak: dict) -> None:
+    """B1: rabat yang denahnya tertutup (>= 50%) pelat beton struktur selantai tepat di atasnya hanyalah lapisan
+    kerja pelat itu: tidak dihitung lagi sebagai bidang lantai (keramik, urugan pasir, pembersihan lahan). Rabat di
+    samping pelat struktur (mis. rabat ruang dalam di sebelah pelat carport bertulang) tetap bidang lantai. Hasil
+    disimpan di e["di_bawah_pelat"]; rabat tanpa geometri dinilai per lantai di rules/konteks.py."""
+    from rules.konteks import level
+    from rules.sifat import beton, bordes, rabat
+
+    # hanya pelat struktur selantai: pelat lantai atas adalah langit-langit, bukan penutup rabat lantai di bawahnya
+    pelat = [(level(e["elevasi_lantai"]), kotak[e["global_id"]]) for e in elemen
+             if e["kelas"] == ElementType.SLAB.value and e["global_id"] in kotak
+             and not rabat(e) and beton(e) and not bordes(e)]
+    for e in elemen:
+        if e["kelas"] != ElementType.SLAB.value or not rabat(e) or e["global_id"] not in kotak:
+            continue
+        k = kotak[e["global_id"]]
+        luas = (k[3] - k[0]) * (k[4] - k[1])
+        if luas <= 0:
+            continue
+        lv = level(e["elevasi_lantai"])
+        tutup = 0.0
+        for lv_p, p in pelat:
+            if lv_p != lv:
+                continue
+            # pelat di atas rabat: puncak rabat tidak lebih tinggi dari puncak pelat dan tidak jauh di bawah dasarnya
+            if not (k[5] <= p[5] + 0.05 and k[5] >= p[2] - 0.30):
+                continue
+            dx = min(k[3], p[3]) - max(k[0], p[0])
+            dy = min(k[4], p[4]) - max(k[1], p[1])
+            if dx > 0 and dy > 0:
+                tutup += dx * dy
+        e["di_bawah_pelat"] = tutup >= 0.5 * luas
+
+
 def _cladding_dan_dinding(model, elemen: list, kotak: dict) -> None:
     """Luas cat dinding yang tertutup cladding: cladding tegak yang menempel pada dinding mengurangi cat sisi
     luar (cladding luar) atau sisi dalam dinding itu (info_lain dinding: tertutup_luar / tertutup_dalam).
@@ -1240,6 +1274,7 @@ def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
                 # perkerasan luar (carport, jalan masuk, area servis) bukan bagian denah bangunan
                 e["di_luar_bangunan"] = hasil_kolom.di_luar(kotak_bidang[e["global_id"]])
         _lantai_kerja_fondasi(model, elemen, kotak)
+        _rabat_di_bawah_pelat(elemen, kotak)
         teks = teks_ringkasan_kolom(hasil_kolom.ringkasan)
         if teks and (hasil_kolom.ringkasan["digabung"] or hasil_kolom.ringkasan["duplikat"] or hasil_kolom.ringkasan["tumpang"]
                      or any(n for f, n in hasil_kolom.ringkasan["per_fungsi"].items() if f != FUNGSI_UTAMA)):

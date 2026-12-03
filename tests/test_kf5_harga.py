@@ -133,7 +133,7 @@ def test_terapkan_ke_estimasi_tanpa_mengubah_volume(db_seed):
     conn = sqlite3.connect(db_seed)
     hid, pkj = conn.execute(
         "SELECT he.id, he.pekerjaan_id FROM hasil_estimasi he JOIN pekerjaan p ON p.id = he.pekerjaan_id "
-        "WHERE p.kode_ahsp = 'DND.BATA' LIMIT 1"
+        "WHERE p.kode_ahsp LIKE 'DND.BATA%' LIMIT 1"
     ).fetchone()
     update_volume_estimasi(hid, pkj, 12.5)  # edit manual
     total_lama = get_total_rab(pid)

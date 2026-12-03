@@ -18,7 +18,7 @@ def get_all_proyek():
         rows = conn.execute(
             """
             SELECT p.id, p.nama_proyek, p.path_file_ifc, p.tanggal_dibuat, p.tanggal_diubah,
-                   p.lokasi, p.pemilik, p.tahun_anggaran,
+                   p.lokasi, p.pemilik, p.tahun_anggaran, p.ppn_status,
                    (SELECT COUNT(*) FROM elemen_proyek e WHERE e.proyek_id = p.id) AS jumlah_elemen,
                    (SELECT COALESCE(SUM(h.subtotal_biaya), 0) FROM hasil_estimasi h
                      WHERE h.proyek_id = p.id) AS subtotal_rab
@@ -35,9 +35,10 @@ def get_all_proyek():
     from database.biaya_repository import hitung_ringkasan
 
     for p in hasil:
-        # KF-13: total RAB = biaya langsung + biaya tidak langsung + PPN, dibulatkan ke bawah per Rp1.000 (sama dengan
-        # kartu TOTAL RAB di halaman Hasil Estimasi, dialog Export RAB, dan sheet REKAP)
-        p["total_rab"] = (hitung_ringkasan(p["subtotal_rab"], biaya.get(p["id"], []))["dibulatkan"]
+        # KF-13: total = (biaya langsung + pendukung konstruksi) + PPN + pendukung pemilik, dibulatkan ke bawah per
+        # Rp1.000 (sama dengan kartu TOTAL di halaman Hasil Estimasi, dialog Export RAB, dan sheet REKAP)
+        status_ppn = p.pop("ppn_status")
+        p["total_rab"] = (hitung_ringkasan(p["subtotal_rab"], biaya.get(p["id"], []), status_ppn)["dibulatkan"]
                           if p["subtotal_rab"] else 0.0)
     return hasil
 

@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS proyek (
     pemilik TEXT,
     tahun_anggaran INTEGER,
     parameter TEXT,                -- KF-7: JSON parameter aturan yang berbeda dari bawaan
-    material TEXT                  -- JSON pilihan material {slot: kunci} yang berbeda dari bawaan
+    material TEXT,                 -- JSON pilihan material {slot: kunci} yang berbeda dari bawaan
+    ppn_status INTEGER             -- KF-13: NULL/1 pelaksana PKP 11%, 0 bukan PKP, 2 membangun sendiri (KMS 2,4%)
 );
 
 -- elemen_proyek: hasil ekstraksi IFC per proyek (output dari ifc_reader.py)
@@ -94,6 +95,7 @@ CREATE TABLE IF NOT EXISTS elemen_proyek (
     info_balok TEXT,               -- JSON relasi balok: panjang alas di atas dinding, tebal pelat di atasnya
     info_fondasi TEXT,             -- JSON fondasi setempat: kolom fisik yang dipikulnya
     di_luar_bangunan INTEGER,      -- pelat/penutup lantai/ruang di luar selubung bangunan (carport, jalan masuk): 1/0
+    di_bawah_pelat INTEGER,        -- rabat yang denahnya tertutup pelat beton struktur (lapisan kerja): 1/0, NULL = tak terbaca
     info_lain TEXT,                -- JSON elemen lain (jenis cladding/kisi/talang/...), atau luas dinding tertutup cladding
     dimensi_asli TEXT              -- JSON dimensi, sumber, dan tulangan model sebelum Ubah Dimensi pertama (KF-19)
 );
@@ -135,14 +137,16 @@ CREATE TABLE IF NOT EXISTS tipe_penulangan (
     UNIQUE (proyek_id, kelompok, b_cm, h_cm)
 );
 
--- biaya_tidak_langsung: KF-13, diisi pengguna (perencanaan, pengawasan, SMKK, perizinan, ...)
+-- biaya_tidak_langsung: KF-13 "biaya pendukung", diisi pengguna. kelompok 'konstruksi' (SMKK, mobilisasi; kena PPN)
+-- atau 'pemilik' (perencanaan, pengawasan, perizinan; di luar kontrak). NULL = ditebak dari uraian (data lama).
 CREATE TABLE IF NOT EXISTS biaya_tidak_langsung (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     proyek_id INTEGER NOT NULL,
     uraian TEXT NOT NULL,
     jenis TEXT NOT NULL,           -- 'persen' (dari biaya langsung) atau 'nilai' (Rp)
     nilai REAL NOT NULL,
-    urutan INTEGER DEFAULT 0
+    urutan INTEGER DEFAULT 0,
+    kelompok TEXT
 );
 
 -- preferensi_pengguna: KF-10 (tema, direktori default, format laporan)

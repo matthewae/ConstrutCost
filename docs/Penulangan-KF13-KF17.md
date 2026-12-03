@@ -85,23 +85,42 @@ II. BETON
        –  Sengkang Ø10-150              126,88 kg
 ```
 
-## KF-13 Ringkasan biaya dan biaya tidak langsung
+## KF-13 Ringkasan biaya: biaya pendukung, SMKK, dan PPN
 
-Sesuai subbab 2.4.2.5, biaya tidak langsung tidak dihitung otomatis, tetapi diisi pengguna per proyek lewat
-tombol **Biaya Tidak Langsung**. Setiap item berupa **persentase biaya langsung** atau **nilai tetap (Rp)**.
-Usulan uraian yang tersedia: perencanaan teknis, pengawasan, pengelolaan/operasional, perizinan (PBG/SLF), serta
-administrasi dan dokumentasi. Biaya penerapan SMKK tidak termasuk lingkup aplikasi: fokusnya RAB kebutuhan material
-dan biaya pekerjaan fisik (bahan, tenaga kerja, dan alat menurut analisa HSPK).
+Struktur rekap mengikuti Permen PUPR No. 8 Tahun 2023. "Biaya tidak langsung" menurut Pasal 11 adalah biaya umum &
+keuntungan, yang sudah ada di dalam setiap harga satuan (10%). Karena itu item yang diisi pengguna sekarang disebut
+**Biaya Pendukung** (tombol **Biaya Pendukung & PPN**) dan dibagi dua kelompok:
+
+| Kelompok | Contoh | Perlakuan |
+|---|---|---|
+| Pekerjaan pendukung konstruksi | Biaya Penerapan SMKK (Pasal 22: pokok pekerjaan tersendiri), mobilisasi & demobilisasi, persiapan lain (direksi keet, air & listrik kerja, papan nama) | Masuk nilai kontrak konstruksi, ikut dikenai PPN |
+| Biaya pendukung pemilik | Perencanaan teknis, pengawasan, pengelolaan kegiatan, perizinan (PBG/SLF), administrasi | Di luar kontrak konstruksi, ditambahkan sesudah PPN |
+
+Setiap item berupa **persentase biaya langsung** atau **nilai tetap (Rp)**. Kelompok dapat dipilih; data lama tanpa
+kelompok ditebak dari uraiannya (mis. "K3", "SMKK", "mobilisasi" → konstruksi). Bila belum ada item SMKK, kartu
+dan dialog menampilkan peringatan dan export mencantumkannya di bagian "Belum termasuk dalam estimasi ini".
 
 ```
-A. Biaya langsung        = Σ volume × harga satuan     (BUK 10% sudah di dalam harga satuan)
-B. Biaya tidak langsung  = Σ (persen × A, atau nilai Rp)
-   Jumlah (A + B)
-   PPN 11%               = 11% × (A + B)               (KF-11)
-   Total, dibulatkan ke bawah per Rp 1.000, beserta terbilang
+A. Biaya langsung                         = Σ volume × harga satuan  (BUK 10% sudah di dalam harga satuan)
+B. Pekerjaan pendukung konstruksi         = Σ (persen × A, atau nilai Rp), kelompok konstruksi
+C. Jumlah harga konstruksi                = A + B
+D. PPN                                    = tarif × C
+E. Total biaya konstruksi                 = C + D
+F. Biaya pendukung pemilik                = Σ (persen × A, atau nilai Rp), kelompok pemilik
+   Total biaya proyek                     = E + F, dibulatkan ke bawah per Rp 1.000, beserta terbilang
 ```
 
-Kartu di halaman Hasil Estimasi berisi A, B, PPN, dan Total RAB. Daftar proyek juga memakai total ini.
+Tarif PPN mengikuti status pajak pelaksana (dipilih di dialog, tersimpan per proyek, ikut berkas .coststruct dan
+urungkan):
+
+| Status | Tarif efektif | Dasar |
+|---|---|---|
+| Pelaksana PKP (bawaan) | 11% | PPN 12% × DPP nilai lain 11/12 (PMK 131/2024) |
+| Pelaksana bukan PKP | 0% | tidak memungut PPN |
+| Membangun sendiri, luas ≥ 200 m² | 2,4% | PPN kegiatan membangun sendiri 12% × 20% |
+
+Kartu di halaman Hasil Estimasi berisi A, B. Biaya Pendukung, PPN (judul mengikuti tarif), dan Total RAB. Daftar
+proyek memakai total yang sama.
 
 ## KF-17 Custom Output Formatting
 
@@ -125,12 +144,12 @@ REKAP ──> RAB ──SUMIFS──> ANALISA ──VLOOKUP──> HARGA
 
 | Sheet | Isi | Rumus utama |
 |---|---|---|
-| REKAP | Per bagian pekerjaan: jumlah, upah, bahan, alat, bobot; biaya tidak langsung, PPN, total, dibulatkan, terbilang | `C = RAB!J{jumlah bagian}`, `D/E/F = SUMPRODUCT(RAB!volume, RAB!HS)×(1+ASUMSI!C5)`, `PPN = (A+B)×ASUMSI!C6` |
+| REKAP | Per bagian pekerjaan: jumlah, upah, bahan, alat, bobot; B pekerjaan pendukung konstruksi, C = A + B, D PPN, E = C + D, F biaya pendukung pemilik, total E + F, dibulatkan, terbilang, daftar "belum termasuk" | `C = RAB!J{jumlah bagian}`, `D/E/F = SUMPRODUCT(RAB!volume, RAB!HS)×(1+ASUMSI!C5)`, `PPN = C×ASUMSI!C6` |
 | RAB | No, Uraian, Kode Analisa (A001…), Volume, Sat., HS Upah, HS Bahan, HS Alat, Harga Satuan, Jumlah, (Bobot), Sumber Volume | `HS Upah = SUMIFS(ANALISA!G, ANALISA!A, kode, ANALISA!H, "Upah")`, `Harga Satuan = (upah+bahan+alat)×(1+ASUMSI!C5)`, `Jumlah = volume × harga satuan` |
 | ANALISA | Komponen tiap analisa (kode harga, koefisien biru, harga, jumlah, jenis, acuan HSPK); jumlah upah/bahan/alat, biaya umum & keuntungan, HARGA SATUAN PEKERJAAN | `Harga = VLOOKUP(kode harga, HARGA!A:D, 4, FALSE)`, `Jumlah = koefisien × harga` |
 | HARGA | Harga dasar upah (U001…), bahan (B001…), alat (P001…) yang dipakai proyek (input biru) | — |
 | VOLUME_TAMBAHAN | Item katalog HSPK yang diisi pengguna (bila ada) | — |
-| ASUMSI | Biaya umum & keuntungan 10%, PPN 11% (input biru), parameter aturan proyek, pilihan material, catatan metode | — |
+| ASUMSI | Biaya umum & keuntungan 10%, tarif PPN efektif sesuai status pajak (input biru), parameter aturan proyek, asumsi dari model, pilihan material, "belum termasuk", harga yang perlu diperiksa (K4), catatan metode | — |
 | PERBANDINGAN_FONDASI | Pekerjaan yang berbeda antar jenis fondasi kolom (sesuai model / footplate / cakar ayam Sedijatmo): volume & jumlah per jenis, biaya langsung, beda, total + PPN (bersama Rekapitulasi; lihat `docs/Fondasi-Pilihan.md`) | `A_jenis = RAB!A − beda(●) + beda(jenis)` |
 | Rekap_Volume | Volume tiap item, jumlah elemen, sumber volume | — |
 | Rekap_Besi | Berat per kelompok/tipe elemen × diameter, beton, rasio kg/m³, sumber; kebutuhan per diameter + batang 12 m | `SUM`, `ROUNDUP(panjang/12)` |
@@ -156,5 +175,5 @@ lebar menyesuaikan halaman.
 | Berkas | Isi |
 |---|---|
 | `tests/test_penulangan.py` | berat per meter sesuai tabel besi, kolom (utama + sengkang), lewatan > 12 m, pelat persegi/tidak reguler, tipe bawaan, fallback rasio, validasi, tipe per penampang (AC20), ubah tipe → hitung ulang, kebutuhan besi, harga polos/ulir sesuai HSPK |
-| `tests/test_kf13_biaya.py` | terbilang, ringkasan A/B/PPN/pembulatan, CRUD + validasi, total proyek termasuk biaya tidak langsung |
-| `tests/test_kf17_export.py` | kolom & sheet sesuai pilihan, rumus REKAP → RAB → ANALISA → HARGA saling terhubung, harga khusus & volume tambahan, RAB rinci & pembesian, rekap biaya tidak langsung, rumus Excel dihitung ulang LibreOffice tanpa galat dengan selisih 0 dan upah + bahan + alat = biaya langsung, ubah harga dasar mengalir ke RAB, PDF tegak/mendatar, pilihan export diingat |
+| `tests/test_kf13_biaya.py` | terbilang, ringkasan A–F/PPN/pembulatan, kelompok konstruksi vs pemilik, status PPN (PKP, bukan PKP, KMS), CRUD + validasi, total proyek termasuk biaya pendukung |
+| `tests/test_kf17_export.py` | kolom & sheet sesuai pilihan, rumus REKAP → RAB → ANALISA → HARGA saling terhubung, harga khusus & volume tambahan, RAB rinci & pembesian, rekap biaya pendukung & PPN (Permen PUPR 8/2023), rumus Excel dihitung ulang LibreOffice tanpa galat dengan selisih 0 dan upah + bahan + alat = biaya langsung, ubah harga dasar mengalir ke RAB, PDF tegak/mendatar, pilihan export diingat |

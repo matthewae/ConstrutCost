@@ -85,7 +85,7 @@ Saat export Excel (bersama Rekapitulasi), rule engine dijalankan ulang di memori
 2. Jumlah pekerjaan yang berbeda per jenis.
 3. Biaya langsung (A) per jenis = A di sheet RAB − pekerjaan berbeda jenis ● + pekerjaan berbeda jenis itu (rumus
    aktif ke RAB). Edit manual, harga khusus, dan item katalog tetap terbawa.
-4. Beda biaya langsung terhadap jenis yang dipakai (●), lalu total (A + biaya tidak langsung) + PPN, dibulatkan.
+4. Beda biaya langsung terhadap jenis yang dipakai (●), lalu total ((A + pekerjaan pendukung konstruksi) × (1 + PPN) + biaya pendukung pemilik), dibulatkan.
 5. Catatan ringkas tiap jenis: jumlah footplate turunan, luas pelat, jumlah pipa, dan elemen yang tidak dihitung.
 
 Biaya langsung tiap jenis di sheet ini sama dengan estimasi penuh bila jenis itu dipilih (diuji di

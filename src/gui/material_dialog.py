@@ -340,10 +340,14 @@ class MaterialDialog(QDialog):
     def _bawaan(self):
         for k, cb in self.combo.items():
             cb.setCurrentIndex(max(0, cb.findData(SLOT[k].bawaan)))
+        self._reset = True
 
     def _simpan(self):
+        pilihan = self.pilihan()
+        if getattr(self, "_reset", False) and all(v == SLOT[k].bawaan for k, v in pilihan.items()):
+            pilihan = {}  # semua bawaan: bahan dari nama model (Q7) kembali ditebak saat dihitung ulang
         try:
-            self.hasil = simpan_pilihan(self.proyek_id, self.pilihan())
+            self.hasil = simpan_pilihan(self.proyek_id, pilihan)
         except ValueError as e:  # KF-14
             self.label_galat.setText(str(e))
             self.label_galat.show()

@@ -65,12 +65,12 @@ umum: setiap analisa yang dipakai dan memakai harga berbeda untuk nama yang sama
 | Simpan | Setiap perubahan langsung tersimpan ke SQLite (tidak ada data yang hilang bila aplikasi ditutup) |
 
 Undo/redo bekerja dengan potret data proyek (`src/database/riwayat_repository.py`). Data yang dipotret adalah
-hasil estimasi, elemen, tipe penulangan, dan biaya tidak langsung. Potret diambil sebelum dan sesudah setiap
+hasil estimasi, elemen, tipe penulangan, biaya pendukung, dan status PPN. Potret diambil sebelum dan sesudah setiap
 perubahan, sehingga perubahan yang menyentuh banyak tabel tetap bisa dibatalkan utuh. Perubahan yang tercakup:
 - edit volume, harga, dan catatan;
 - ubah dimensi (KF-19);
 - tipe penulangan;
-- biaya tidak langsung;
+- biaya pendukung dan status PPN;
 - terapkan harga terbaru;
 - hitung ulang dari IFC.
 

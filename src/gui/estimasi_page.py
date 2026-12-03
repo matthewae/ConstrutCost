@@ -48,7 +48,6 @@ from PySide6.QtWidgets import (
 
 from database.biaya_repository import ringkasan_biaya
 from database.estimasi_repository import (
-    PPN_RATE,
     NilaiTidakValid,
     get_harga_satuan_pekerjaan,
     get_hasil_estimasi_by_proyek,
@@ -277,6 +276,7 @@ class _PerintahPotret(QUndoCommand):
 class EstimasiPage(QWidget):
     minta_kembali = Signal()
     minta_harga = Signal(object)  # pekerjaan_id atau None
+    minta_sumber_daya = Signal(object)  # K4: sumber_daya_id harga dasar yang perlu diperiksa
     minta_buka_proyek = Signal(int, str)  # proyek lain (mis. hasil duplikat)
 
     MODE_REKAP, MODE_RINCI, MODE_LANTAI, MODE_DETAIL, MODE_BAHAN, MODE_PENGADAAN = 0, 1, 2, 3, 4, 5
@@ -328,8 +328,8 @@ class EstimasiPage(QWidget):
         )
         self.btn_tulangan.clicked.connect(self._buka_penulangan)
         self.btn_biaya = tema.tombol(
-            "Biaya Tidak Langsung", "secondary", None,
-            "Perencanaan, pengawasan, perizinan, dan biaya lain di luar pekerjaan fisik (KF-13)",
+            "Biaya Pendukung & PPN", "secondary", None,
+            "SMKK, mobilisasi, perencanaan, pengawasan, perizinan, dan status PPN pelaksana (KF-13)",
         )
         self.btn_biaya.clicked.connect(self._buka_biaya)
         self.btn_material = tema.tombol(
@@ -363,7 +363,7 @@ class EstimasiPage(QWidget):
         menu.addAction("Ganti Bahan Proyek...", self._buka_material)
         menu.addAction("Tambah Pekerjaan dari Katalog HSPK...", self._buka_katalog)
         menu.addAction("Koreksi Jenis Elemen Lain...", self._buka_jenis)
-        menu.addAction("Biaya Tidak Langsung...", self._buka_biaya)
+        menu.addAction("Biaya Pendukung & PPN...", self._buka_biaya)
         menu.addSection("Pengaturan lanjutan")
         menu.addAction("Tipe Penulangan...", self._buka_penulangan)
         menu.addAction("Parameter Aturan...", self._buka_parameter)
@@ -373,8 +373,8 @@ class EstimasiPage(QWidget):
         menu.addAction("Simpan File Proyek...\tCtrl+S", self._simpan_file)
         menu.addAction("Duplikat Proyek...", self._duplikat)
         self.btn_proyek.setMenu(menu)
-        # Header ringkas: hanya aksi yang sering dipakai. Hitung ulang, penulangan, dan biaya tidak langsung ada di
-        # menu Proyek ▾ (biaya tidak langsung juga lewat kartu B di bawah).
+        # Header ringkas: hanya aksi yang sering dipakai. Hitung ulang, penulangan, dan biaya pendukung ada di
+        # menu Proyek ▾ (biaya pendukung & PPN juga lewat kartu B dan kartu PPN di bawah).
         kepala.addWidget(self.btn_proyek, alignment=Qt.AlignTop)
         kepala.addWidget(self.btn_3d, alignment=Qt.AlignTop)
         kepala.addWidget(self.btn_material, alignment=Qt.AlignTop)
@@ -386,8 +386,11 @@ class EstimasiPage(QWidget):
 
         self.banner_harga = tema.Banner("info")
         self.banner_nol = tema.Banner("peringatan")
+        self.banner_kewajaran = tema.Banner("peringatan")  # K4
+        self._temuan_harga = []
         root.addWidget(self.banner_harga)
         root.addWidget(self.banner_nol)
+        root.addWidget(self.banner_kewajaran)
 
         # --- Kartu ringkasan ---
         self.baris_kartu = QWidget()
@@ -395,10 +398,13 @@ class EstimasiPage(QWidget):
         kartu.setContentsMargins(0, 0, 0, 0)
         kartu.setSpacing(14)
         self.k_subtotal = tema.KartuStat("A. Biaya Langsung")
-        self.k_btl = tema.KartuStat("B. Biaya Tidak Langsung")
-        self.k_ppn = tema.KartuStat(f"PPN {PPN_RATE:.0%}")
+        self.k_btl = tema.KartuStat("B. Biaya Pendukung")
+        self.k_ppn = tema.KartuStat("PPN")
         self.k_total = tema.KartuStat("Total RAB", utama=True)
-        self.k_btl.bisa_diklik(lambda: self._buka_biaya(), "Klik untuk mengatur biaya tidak langsung (KF-13)")
+        self.k_btl.bisa_diklik(lambda: self._buka_biaya(), "Klik untuk mengatur SMKK, mobilisasi, perencanaan, "
+                                                           "pengawasan, dan perizinan (KF-13)")
+        self.k_ppn.bisa_diklik(lambda: self._buka_biaya(), "Klik untuk mengatur status PPN pelaksana (PKP / bukan "
+                                                           "PKP / membangun sendiri)")
         for k in (self.k_subtotal, self.k_btl, self.k_ppn, self.k_total):
             kartu.addWidget(k, stretch=1)
         root.addWidget(self.baris_kartu)
@@ -601,6 +607,7 @@ class EstimasiPage(QWidget):
         if not ada:
             self.banner_harga.hide()
             self.banner_nol.hide()
+            self.banner_kewajaran.hide()
             self.stack.setCurrentIndex(self.HAL_KOSONG)
             return
 
@@ -659,6 +666,31 @@ class EstimasiPage(QWidget):
             )
         else:
             self.banner_nol.hide()
+        self._perbarui_kewajaran()
+
+    def _perbarui_kewajaran(self):
+        """K4: harga janggal yang dipakai proyek ini, beserta uji sensitivitasnya."""
+        from database.kewajaran_harga import temuan_proyek
+
+        self._temuan_harga = temuan_proyek(self.proyek_id)
+        if not self._temuan_harga:
+            self.banner_kewajaran.hide()
+            return
+        selisih = sum(t["selisih"] for t in self._temuan_harga if t["jenis"] == "sumber_daya")
+        teks = (f"{len(self._temuan_harga)} harga yang dipakai proyek ini perlu diperiksa kewajarannya "
+                "(mis. salah satuan atau salah ketik di data HSPK).")
+        if selisih > 0:
+            teks += (f" Bila harga dasarnya disamakan dengan acuan, biaya langsung turun ± "
+                     f"{tema.format_rupiah(selisih)}.")
+        self.banner_kewajaran.tampilkan(teks, "Lihat Daftar", self._lihat_kewajaran)
+
+    def _lihat_kewajaran(self):
+        from gui.kewajaran_dialog import KewajaranDialog
+
+        dlg = KewajaranDialog(self._temuan_harga, self, proyek=True)
+        dlg.buka.connect(lambda jenis, i: self.minta_sumber_daya.emit(i) if jenis == "sumber_daya"
+                         else self.minta_harga.emit(i))
+        dlg.exec()
 
     def _terapkan_harga(self):
         sebelum = potret_proyek(self.proyek_id)
@@ -668,7 +700,7 @@ class EstimasiPage(QWidget):
         tema.toast(self, "Harga satuan terbaru diterapkan")
 
     def _perbarui_ringkasan(self):
-        """KF-13: biaya langsung, biaya tidak langsung, PPN, dan total."""
+        """KF-13: biaya langsung, biaya pendukung (konstruksi + pemilik), PPN, dan total."""
         r = ringkasan_biaya(self.proyek_id)
         n_pekerjaan = len({x["pekerjaan_id"] for x in self._data})
         manual = sum(1 for x in self._data if x["diedit_manual"])
@@ -678,12 +710,17 @@ class EstimasiPage(QWidget):
         ket += f", {dimensi} dimensi diubah" if dimensi else ""
         self.k_subtotal.set_data(tema.format_rupiah(r["langsung"]), ket)
         n_btl = len(r["item_tidak_langsung"])
-        self.k_btl.set_data(
-            tema.format_rupiah(r["tidak_langsung"]),
-            f"{n_btl} item · klik untuk mengubah" if n_btl else "belum ada · klik untuk menambah",
-        )
-        self.k_ppn.set_data(tema.format_rupiah(r["ppn"]), "dari biaya langsung + tidak langsung")
-        self.k_total.set_data(tema.format_rupiah(r["dibulatkan"]), "termasuk PPN, dibulatkan")
+        ket_b = f"{n_btl} item" if n_btl else "belum ada"
+        ket_b += " · SMKK belum diisi" if not r["ada_smkk"] else ""
+        self.k_btl.set_data(tema.format_rupiah(r["tidak_langsung"]), ket_b + " · klik untuk mengubah")
+        self.k_btl.setToolTip(
+            f"Pekerjaan pendukung konstruksi (SMKK, mobilisasi; kena PPN): {tema.format_rupiah(r['pendukung_konstruksi'])}"
+            f"\nBiaya pendukung pemilik (perencanaan, pengawasan, perizinan): {tema.format_rupiah(r['pendukung_pemilik'])}"
+            + ("" if r["ada_smkk"] else "\nBiaya Penerapan SMKK wajib dianggarkan (Permen PUPR 8/2023 Pasal 22)."))
+        self.k_ppn.set_judul(r["label_ppn"])
+        self.k_ppn.set_data(tema.format_rupiah(r["ppn"]), "dari biaya langsung + pendukung konstruksi")
+        self.k_ppn.setToolTip(r["keterangan_ppn"] + " · klik untuk mengubah")
+        self.k_total.set_data(tema.format_rupiah(r["dibulatkan"]), "termasuk PPN dan biaya pendukung, dibulatkan")
         self.k_total.setToolTip(r["terbilang"])
 
     def _cocok(self, r, kategori: str, lantai: str = SEMUA_LANTAI) -> bool:
@@ -1829,9 +1866,9 @@ class EstimasiPage(QWidget):
         dialog = BiayaDialog(self.proyek_id, self)
         dialog.exec()
         if dialog.diubah:
-            self._catat("Ubah biaya tidak langsung", sebelum)
+            self._catat("Ubah biaya pendukung & PPN", sebelum)
             self._perbarui_ringkasan()
-            tema.toast(self, "Biaya tidak langsung diperbarui")
+            tema.toast(self, "Biaya pendukung & PPN diperbarui")
 
     # ---------------------------------------------------------------- KF-7 / KF-9 proyek
 

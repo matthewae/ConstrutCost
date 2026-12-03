@@ -3,7 +3,7 @@ KF-7 / UC-06: simpan & buka proyek sebagai file .coststruct.
 
 File .coststruct adalah arsip ZIP berisi:
 - proyek.json : info proyek, parameter aturan, pilihan material, elemen (termasuk dimensi yang diubah pengguna),
-                tipe penulangan, biaya tidak langsung, hasil estimasi (volume, harga khusus,
+                tipe penulangan, biaya pendukung, hasil estimasi (volume, harga khusus,
                 catatan, rumus), dan potret harga satuan + komponen analisa setiap pekerjaan yang
                 dipakai (harga saat file disimpan).
 - model.ifc   : salinan file IFC (opsional), supaya proyek bisa dibuka & dihitung ulang di
@@ -30,7 +30,7 @@ from database.estimasi_repository import BUK_RATE, _connect
 FORMAT = "coststruct-proyek"
 VERSI = 1
 EKSTENSI = ".coststruct"
-_INFO = ("nama_proyek", "path_file_ifc", "lokasi", "pemilik", "tahun_anggaran", "parameter", "material")
+_INFO = ("nama_proyek", "path_file_ifc", "lokasi", "pemilik", "tahun_anggaran", "parameter", "material", "ppn_status")
 # G1: batas ukuran isi arsip (setelah didekompresi) agar file rusak / "zip bomb" tidak menghabiskan memori & disk
 MAKS_JSON = 256 * 1024 * 1024
 MAKS_IFC = 2 * 1024 * 1024 * 1024

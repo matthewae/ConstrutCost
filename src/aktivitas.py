@@ -29,7 +29,7 @@ JENIS = {
     "jenis": "Ubah jenis elemen",
     "penulangan": "Penulangan",
     "parameter": "Parameter aturan",
-    "biaya": "Biaya tidak langsung",
+    "biaya": "Biaya pendukung & PPN",
     "harga": "Harga satuan",
     "export": "Export laporan",
     "berkas": "File proyek",

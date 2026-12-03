@@ -44,7 +44,7 @@ Penandanya `versi_tema` di preferensi.
 **Dialog**
 - Isi dialog Export dan Parameter bisa digulir, dan latarnya mengikuti tema (tidak ada lagi jalur putih).
 - Tombol Export selalu terlihat.
-- Label form tidak terpotong dan isian sejajar (Tipe Penulangan, Biaya Tidak Langsung, Info Proyek).
+- Label form tidak terpotong dan isian sejajar (Tipe Penulangan, Biaya Pendukung & PPN, Info Proyek).
 - Judul tabel Import rata kiri, sama dengan isinya.
 
 **Harga Satuan**
@@ -68,7 +68,7 @@ Penandanya `versi_tema` di preferensi.
 
 **Komponen bersama** (`src/gui/tema.py`)
 - `LencanaIkon` / `kepala_dialog()`: lencana ikon, judul, dan keterangan. Dipakai seragam di dialog Export, Import,
-  Info Proyek, Ubah Dimensi, Tipe Penulangan, Biaya Tidak Langsung, Parameter, dan Pratinjau.
+  Info Proyek, Ubah Dimensi, Tipe Penulangan, Biaya Pendukung & PPN, Parameter, dan Pratinjau.
 - Ikon vektor baru: cari, panel, info, tanya, peringatan, galat, sukses, folder, parameter, dimensi, kubus, besi,
   kalender, import, tutup, Rp, %.
 - **Kotak pesan** (konfirmasi dan galat):
@@ -76,7 +76,7 @@ Penandanya `versi_tema` di preferensi.
   - judul pesan tebal;
   - tepi lebih lega.
 - **Kotak pencarian** diberi ikon kaca pembesar.
-- **Tabel kosong** menampilkan petunjuk di tengah, mis. "Belum ada biaya tidak langsung".
+- **Tabel kosong** menampilkan petunjuk di tengah, mis. "Belum ada biaya pendukung".
 - **Toast**: lencana sukses / peringatan / galat.
 - **Kartu angka** di halaman Proyek diberi ikon.
 

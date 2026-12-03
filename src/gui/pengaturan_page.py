@@ -153,8 +153,9 @@ class PengaturanPage(QWidget):
 
         root.addWidget(
             tema.label(
-                f"PPN {PPN_RATE:.0%} dan biaya umum & keuntungan {BUK_RATE:.0%} mengikuti ketentuan (KF-11) "
-                "dan tidak dapat diubah dari halaman ini.",
+                f"Biaya umum & keuntungan {BUK_RATE:.0%} mengikuti HSPK (Permen PUPR 8/2023: 10–15%) dan tidak dapat "
+                f"diubah dari halaman ini. PPN mengikuti status pajak pelaksana per proyek (bawaan PKP: 12% × DPP 11/12 "
+                f"= {PPN_RATE:.0%}, PMK 131/2024), diatur di Hasil Estimasi › Biaya Pendukung & PPN.",
                 "infoKecil", wrap=True,
             )
         )

@@ -6,8 +6,8 @@ Untuk satu lantai disusun:
 1. Biaya per kategori pekerjaan (rekap_per_lantai).
 2. Struktur beton per tipe elemen: jumlah elemen, volume beton (m³) per mutu, bekisting (m²),
    besi (kg), dan rasio besi (kg/m³) sebagai pemeriksaan kewajaran.
-3. Kebutuhan besi per diameter: berat (kg, Rumus 2.33 termasuk sisa potongan 5%), panjang (m'),
-   dan jumlah batang 12 m. Besi dari asumsi rasio (elemen tanpa rincian tulangan) dicatat terpisah.
+3. Kebutuhan besi per diameter: berat (kg, Rumus 2.33 berat bersih terpasang), panjang (m'),
+   dan jumlah batang 12 m (panjang × 1,05 sisa potong beli). Besi dari asumsi rasio (elemen tanpa rincian tulangan) dicatat terpisah.
 4. Kebutuhan bahan, tenaga kerja, dan alat: volume pekerjaan x koefisien analisa (AHSP) setiap
    komponen, beserta harga dasarnya (belum termasuk biaya umum & keuntungan).
 5. RAB rinci lantai (susun_rinci).

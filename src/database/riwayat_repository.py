@@ -2,7 +2,7 @@
 KF-6 undo/redo: potret (snapshot) seluruh data hasil estimasi satu proyek.
 
 Setiap perubahan di halaman Hasil Estimasi (edit volume, harga satuan, catatan, ubah dimensi,
-tipe penulangan, biaya tidak langsung, hitung ulang) dicatat sebagai pasangan potret sebelum &
+tipe penulangan, biaya pendukung, hitung ulang) dicatat sebagai pasangan potret sebelum &
 sesudah. Urungkan = pulihkan potret sebelum, Ulangi = pulihkan potret sesudah. Data satu rumah
 tinggal hanya ratusan baris, sehingga potret penuh tetap ringan dan selalu konsisten, termasuk
 untuk perubahan yang menyentuh banyak tabel sekaligus (mis. hitung ulang pembesian).
@@ -14,7 +14,8 @@ from database.estimasi_repository import _connect
 TABEL = ("biaya_tidak_langsung", "tipe_penulangan", "elemen_proyek", "hasil_estimasi")
 _URUT_HAPUS = ("hasil_estimasi", "elemen_proyek", "tipe_penulangan", "biaya_tidak_langsung")
 # kolom baris proyek yang ikut dipotret (parameter aturan KF-7, pilihan material, info proyek KF-9)
-KOLOM_PROYEK = ("nama_proyek", "path_file_ifc", "lokasi", "pemilik", "tahun_anggaran", "parameter", "material")
+KOLOM_PROYEK = ("nama_proyek", "path_file_ifc", "lokasi", "pemilik", "tahun_anggaran", "parameter", "material",
+                "ppn_status")
 
 
 def potret_proyek(proyek_id: int) -> dict:

@@ -12,7 +12,7 @@ import elemen_lain
 from aktivitas import catat
 from database.estimasi_repository import BUK_RATE, _connect
 from database.init_db import pastikan_skema
-from database.material_repository import kode_elemen, kode_proyek
+from database.material_repository import kode_elemen, kode_proyek, slot_tanpa_model
 from database.parameter_repository import muat_parameter
 from database.penulangan_repository import pasang_tipe, rapikan_tipe
 from database.seed_data import seed_pekerjaan
@@ -51,6 +51,7 @@ _KOLOM_ELEMEN = (
     "info_balok",
     "info_fondasi",
     "di_luar_bangunan",
+    "di_bawah_pelat",
     "info_lain",
 )
 _KOLOM_JSON = ("sumber_dimensi", "besi_model", "info_kolom", "info_balok", "info_fondasi", "info_lain")
@@ -160,7 +161,8 @@ def jalankan_estimasi(proyek_id: int, model=None, progress=None, parameter=None)
         }
         for el in elemen:
             el["material"] = material_lama.get(el["global_id"])
-        terapkan_material_model(elemen, bool(parameter.material_dari_model))  # Q7: bahan dari nama/material IFC
+        terapkan_material_model(elemen, bool(parameter.material_dari_model),  # Q7: bahan dari nama/material IFC
+                                slot_tanpa_model(proyek_id, conn))
 
         # item tambahan dari katalog (tanpa elemen) tidak dihasilkan rule engine, jadi dipertahankan
         conn.execute("DELETE FROM hasil_estimasi WHERE proyek_id = ? AND COALESCE(item_tambahan, 0) = 0", (proyek_id,))
@@ -622,7 +624,8 @@ def hitung_ulang_dari_elemen(proyek_id: int, parameter=None) -> dict:
             "SELECT COUNT(*) FROM hasil_estimasi WHERE proyek_id = ? AND diedit_manual = 1", (proyek_id,)
         ).fetchone()[0]
         mat_lama = {e["id"]: e.get("material") for e in semua}
-        terapkan_material_model(semua, bool(parameter.material_dari_model))  # Q7: ikut parameter terbaru
+        terapkan_material_model(semua, bool(parameter.material_dari_model),  # Q7: ikut parameter terbaru
+                                slot_tanpa_model(proyek_id, conn))
         for e in semua:
             if e.get("material") != mat_lama[e["id"]]:
                 conn.execute("UPDATE elemen_proyek SET material = ? WHERE id = ?", (e["material"], e["id"]))
