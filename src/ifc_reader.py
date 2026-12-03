@@ -587,6 +587,12 @@ def _bidang_atap(shape, g):
     return math.degrees(math.acos(min(1.0, cos_t))), float(luas[pilih].sum())
 
 
+# Asal luas dinding dari Qto GrossSideArea (bruto). Setelah bukaan terbaca, luas bersih = bruto − bukaan dan asalnya
+# menjadi SUMBER_LUAS_BRUTO_BERSIH sehingga rumus dapat menuliskan pengurangannya secara eksplisit (KF-18).
+SUMBER_LUAS_BRUTO = "qto_bruto"
+SUMBER_LUAS_BRUTO_BERSIH = "qto_bruto-bukaan"
+
+
 class _Dimensi:
     """Mengumpulkan dimensi + asal nilainya. Nilai pertama yang valid yang dipakai."""
 
@@ -711,7 +717,9 @@ def _ukur(p: _Pengukur, entity, kelas: ElementType) -> _Dimensi:
         d.isi("panjang", p.panjang(q, "Length"), "qto")
         d.isi("tinggi", p.panjang(q, "Height"), "qto")
         d.isi("tebal", p.panjang(q, "Width", "Thickness"), "qto")
-        d.isi("luas", p.luas(q, "NetSideArea", "Area", "GrossSideArea"), "qto")
+        d.isi("luas", p.luas(q, "NetSideArea", "Area"), "qto")
+        # GrossSideArea belum dikurangi bukaan: dikurangi luas pintu/jendela setelah bukaan terbaca (_kurangi_bukaan)
+        d.isi("luas", p.luas(q, "GrossSideArea"), SUMBER_LUAS_BRUTO)
         d.isi("volume", p.volume(q, *vol), "qto")
         if d.kurang("panjang", "tinggi", "tebal", "luas", "volume"):
             g = p.geometri(entity)
@@ -1118,6 +1126,11 @@ def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
             except Exception:
                 luas_bukaan = None
             eksternal = _dinding_luar(entity)
+            if d.sumber.get("luas") == SUMBER_LUAS_BRUTO:
+                bersih = d.nilai["luas"] - (luas_bukaan or 0.0)
+                if luas_bukaan and bersih > 0:
+                    d.nilai["luas"] = bersih
+                    d.sumber["luas"] = SUMBER_LUAS_BRUTO_BERSIH
 
         lantai, elevasi = p.info_lantai(entity)
         if "volume" in d.sumber:

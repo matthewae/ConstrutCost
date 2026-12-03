@@ -249,7 +249,9 @@ def klasifikasi(entity, tipe_ifc: str):
         teks = f"{getattr(entity, 'ObjectType', None) or ''} {entity.Name or ''}"
         return ElementType.EARTHWORK if POLA_TANAH.search(teks) else None
     if tipe_ifc == "IfcSpace":
-        return None if pre in _SPACE_DIABAIKAN else ElementType.SPACE
+        # IFC2x3 menandai ruang luar (teras terbuka, halaman) dengan InteriorOrExteriorSpace = EXTERNAL
+        luar = str(getattr(entity, "InteriorOrExteriorSpace", "") or "").upper()
+        return None if pre in _SPACE_DIABAIKAN or luar == "EXTERNAL" else ElementType.SPACE
     if tipe_ifc == "IfcStairFlight":
         return ElementType.STAIR
     if tipe_ifc == "IfcStair":

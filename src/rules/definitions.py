@@ -30,7 +30,15 @@ from klasifikasi import ElementType as T
 from . import fondasi_kolom, penulangan, tanah
 from .konteks import Konteks
 from .parameter import FONDASI_FOOTPLATE, FONDASI_MODEL, ParameterEstimasi
-from .sifat import balok_sloof, bukan_beton, dinding_pasangan, kolom_struktur, pekerjaan_tanah, sumuran_model
+from .sifat import (
+    balok_sloof,
+    bukan_beton,
+    dinding_pasangan,
+    kolom_struktur,
+    pekerjaan_tanah,
+    ruang_nonlantai,
+    sumuran_model,
+)
 
 
 @dataclass(frozen=True)
@@ -220,8 +228,7 @@ def _luas_dinding_kali(nama_sisi, nama):
     def f(e, p):
         sisi = getattr(p, nama_sisi)
         nilai = e["luas"] * sisi
-        bukaan = e.get("luas_bukaan") or 0.0
-        catatan = f"; luas bukaan {_n(bukaan, 2)} m² sudah dikurangkan" if bukaan else ""
+        catatan = f"; {_catatan_bukaan(e)}" if e.get("luas_bukaan") else ""
         return nilai, (
             f"A_{nama} = A_dinding bersih × {sisi} sisi = {_n(e['luas'])} × {sisi} = {_n(nilai)} m²{catatan}"
         )
@@ -235,8 +242,7 @@ def _cat_interior(e, p):
     kotor = e["luas"] * sisi
     tertutup = min(elemen_lain.jumlah_tertutup(e, "dalam"), kotor)  # bidang yang dilapis cladding tidak dicat
     nilai = kotor - tertutup
-    bukaan = e.get("luas_bukaan") or 0.0
-    catatan = f"; luas bukaan {_n(bukaan, 2)} m² sudah dikurangkan" if bukaan else ""
+    catatan = f"; {_catatan_bukaan(e)}" if e.get("luas_bukaan") else ""
     luar = " (dinding luar: sisi luar dicat eksterior)" if sisi < p.jumlah_sisi_cat else ""
     if tertutup > 0:
         return nilai, (
@@ -308,10 +314,33 @@ def _bowplank(e, p):
     )
 
 
-def _luas_dinding(e, p):
+# Asal luas dinding (ifc_reader): Qto bersih (NetSideArea/Area) dan geometri sudah memotong bukaan; Qto bruto
+# (GrossSideArea) dikurangi luas bukaan saat ekstraksi; nilai manual adalah isian pengguna.
+_LUAS_BRUTO_BERSIH = "qto_bruto-bukaan"
+
+
+def _catatan_bukaan(e) -> str:
+    """Keterangan bukaan yang jujur menurut asal luas dinding (KF-18)."""
     bukaan = e.get("luas_bukaan") or 0.0
-    catatan = f" (bukaan pintu/jendela {_n(bukaan, 2)} m² sudah dikurangkan)" if bukaan else ""
-    return e["luas"], f"A = luas satu sisi dinding = {_n(e['luas'])} m²{catatan}"
+    if not bukaan:
+        return ""
+    asal = (e.get("sumber_dimensi") or {}).get("luas")
+    if asal == _LUAS_BRUTO_BERSIH:
+        return f"luas bruto Qto {_n(e['luas'] + bukaan)} − bukaan pintu/jendela {_n(bukaan, 2)} m²"
+    if asal in ("qto", "geometri"):
+        return f"bukaan pintu/jendela {_n(bukaan, 2)} m² sudah terpotong pada luas model"
+    if asal == "manual":
+        return f"luas dari Ubah Dimensi (A = L × H − bukaan bila tidak diisi langsung); bukaan {_n(bukaan, 2)} m²"
+    return f"bukaan pintu/jendela di model {_n(bukaan, 2)} m²"
+
+
+def _luas_dinding(e, p):
+    catatan = _catatan_bukaan(e)
+    if (e.get("sumber_dimensi") or {}).get("luas") == _LUAS_BRUTO_BERSIH:
+        bukaan = e["luas_bukaan"]
+        return e["luas"], (f"A = A_bruto − A_bukaan = {_n(e['luas'] + bukaan)} − {_n(bukaan, 2)} = "
+                           f"{_n(e['luas'])} m² (luas satu sisi dinding)")
+    return e["luas"], f"A = luas satu sisi dinding = {_n(e['luas'])} m²" + (f" ({catatan})" if catatan else "")
 
 
 def _luas_atap(e, p):
@@ -417,6 +446,14 @@ def _rabat(e, k, p):
     return bool(e.get("rabat"))
 
 
+def _bidang_lantai(e, k, p):
+    # pelat struktur, atau rabat yang menjadi satu-satunya alas lantai di levelnya (konteks.py); rabat di bawah pelat
+    # struktur tidak menambah luas keramik, plafon, urugan pasir lantai, atau pembersihan lahan
+    if "bidang_lantai" in e:
+        return bool(e["bidang_lantai"])
+    return _pelat_struktur(e, k, p)  # elemen yang belum melewati preprocessor
+
+
 def _tanah_model(kode):
     return lambda e, k, p: pekerjaan_tanah(e) == kode
 
@@ -502,7 +539,7 @@ def _bowplank_ada(e, k, p):
 
 
 def _ruang_dasar_tanpa_pelat(e, k, p):
-    return e.get("di_lantai_dasar", False) and not k.ada_pelat_dasar
+    return e.get("di_lantai_dasar", False) and not k.ada_pelat_dasar and not ruang_nonlantai(e)
 
 
 def catatan_bukan_beton(e, k, p) -> str | None:
@@ -579,11 +616,13 @@ def _dak(e, k, p):
 
 
 def _sumber_lantai(nilai):
-    return lambda e, k, p: k.sumber_lantai == nilai
+    # sumber luas lantai per level: level tanpa penutup lantai memakai luas ruang (konteks.py); ruang atap, loteng,
+    # void, dan shaft bukan ruang berlantai
+    return lambda e, k, p: k.sumber_lantai_untuk(e) == nilai and not ruang_nonlantai(e)
 
 
 def _sumber_plafon(nilai):
-    return lambda e, k, p: k.sumber_plafon == nilai
+    return lambda e, k, p: k.sumber_plafon_untuk(e) == nilai and not ruang_nonlantai(e)
 
 
 def _pelat_melayang(e, k, p):
@@ -640,7 +679,8 @@ def _pelat_dasar(e, k, p):
 
 def _lantai_tanpa_pelat(sumber):
     # lantai dasar tanpa pelat beton: urugan pasir + rabat beton di bawah keramik
-    return lambda e, k, p: e.get("di_lantai_dasar", False) and not k.ada_pelat_dasar and k.sumber_lantai == sumber
+    return lambda e, k, p: (e.get("di_lantai_dasar", False) and not k.ada_pelat_dasar
+                            and k.sumber_lantai_untuk(e) == sumber and not ruang_nonlantai(e))
 
 
 # ---------------------------------------------------------------- basis aturan
@@ -741,7 +781,7 @@ RULES = [
     Rule("KRM.LANTAI", T.FLOOR, _luas("luas penutup lantai"), ("luas",), syarat=_sumber_lantai("covering")),
     Rule("KRM.LANTAI", T.SPACE, _luas("luas lantai ruang"), ("luas",), syarat=_sumber_lantai("ruang")),
     Rule("KRM.LANTAI", T.SLAB, _luas("asumsi: luas keramik = luas pelat"), ("luas",),
-         syarat=_dan(_sumber_lantai("pelat"), _beton)),
+         syarat=_dan(_sumber_lantai("pelat"), _bidang_lantai)),
     # ===== Keramik dinding ruang basah (Rumus 2.14 - 2.15) =====
     Rule("KRM.DINDING", T.SPACE, _keramik_dinding, ("keliling",), syarat=_ruang_basah),
     # ===== Pekerjaan tanah (KF-4): diturunkan dari fondasi & lantai dasar =====
@@ -756,13 +796,13 @@ RULES = [
     Rule("TNH.SLOOF", T.FOOTING, _tanah_sloof, ("lebar", "panjang"), syarat=_dan(_pre(*SLOOF), _sloof_di_atas_tanah)),
     Rule("TNH.SLOOF", T.BEAM, _tanah_sloof, ("lebar", "panjang"), syarat=_dan(_beton, _sloof, _sloof_di_atas_tanah)),
     Rule("TNH.SLOOF", T.WALL, _tanah_sloof_turunan, ("panjang",), syarat=_dan(_sloof_turunan, _sloof_di_atas_tanah)),
-    Rule("TNH.LANTAI", T.SLAB, _tanah_lantai(False), ("luas",), syarat=_dan(_pelat_dasar, _beton)),
+    Rule("TNH.LANTAI", T.SLAB, _tanah_lantai(False), ("luas",), syarat=_dan(_pelat_dasar, _bidang_lantai)),
     Rule("TNH.LANTAI", T.FLOOR, _tanah_lantai(True), ("luas",), syarat=_lantai_tanpa_pelat("covering")),
     Rule("TNH.LANTAI", T.SPACE, _tanah_lantai(True), ("luas",), syarat=_lantai_tanpa_pelat("ruang")),
     # ===== Plafon (Rumus 2.16): sumber dipilih preprocessor =====
     *[
         Rule(kode, kelas, _luas(ket), ("luas",),
-             syarat=_dan(_sumber_plafon(sumber), _beton) if kelas == T.SLAB else _sumber_plafon(sumber))
+             syarat=_dan(_sumber_plafon(sumber), _bidang_lantai) if kelas == T.SLAB else _sumber_plafon(sumber))
         for kode in ("PLF.RANGKA", "PLF.GYPSUM")
         for kelas, sumber, ket in (
             (T.CEILING, "covering", "luas plafon dari model"),
@@ -778,7 +818,7 @@ RULES = [
     Rule("RLG.PENGAMAN", T.RAILING, _panjang_railing, ("panjang",), syarat=_railing_pengaman,
          keterangan="Railing pengaman balkon / void"),
     # ===== Pekerjaan persiapan: pembersihan lahan (luas tapak) & bowplank (keliling luar + 8a) =====
-    Rule("PSP.BERSIH", T.SLAB, _bersih_lahan("pelat lantai dasar"), ("luas",), syarat=_dan(_pelat_dasar, _beton),
+    Rule("PSP.BERSIH", T.SLAB, _bersih_lahan("pelat lantai dasar"), ("luas",), syarat=_dan(_pelat_dasar, _bidang_lantai),
          keterangan="Pembersihan lahan"),
     Rule("PSP.BERSIH", T.SPACE, _bersih_lahan("luas ruang lantai dasar"), ("luas",), syarat=_ruang_dasar_tanpa_pelat,
          keterangan="Pembersihan lahan"),

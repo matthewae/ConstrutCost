@@ -10,6 +10,15 @@ from database.estimasi_repository import DB_PATH
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
+# D4: versi skema disimpan di PRAGMA user_version. Naikkan setiap kali schema.sql / KOLOM_TAMBAHAN berubah.
+# Database lama (user_version lebih kecil) dicadangkan dulu sebelum dimigrasi; database dari versi aplikasi yang
+# lebih baru tidak dibuka agar tidak dirusak oleh skema lama.
+SKEMA_VERSI = 2
+
+
+class DatabaseLebihBaru(ValueError):
+    """Database dibuat oleh versi CostStruct yang lebih baru. Pesannya siap ditampilkan ke pengguna."""
+
 # Kolom yang ditambahkan setelah versi awal skema. Database lama dilengkapi lewat
 # ALTER TABLE supaya data proyek yang sudah ada tidak hilang.
 KOLOM_TAMBAHAN = {
@@ -43,14 +52,26 @@ KOLOM_TAMBAHAN = {
 }
 
 
+def versi_skema(conn) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
 def pastikan_skema(conn) -> None:
     """Idempotent: buat tabel yang belum ada lalu tambahkan kolom yang belum ada."""
+    versi = versi_skema(conn)
+    if versi > SKEMA_VERSI:
+        raise DatabaseLebihBaru(
+            f"Database CostStruct dibuat oleh versi aplikasi yang lebih baru (skema {versi}, aplikasi ini {SKEMA_VERSI}). "
+            "Perbarui CostStruct ke versi terbaru agar data tidak rusak."
+        )
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     for tabel, kolom in KOLOM_TAMBAHAN.items():
         ada = {r[1] for r in conn.execute(f"PRAGMA table_info({tabel})")}
         for nama, tipe in kolom.items():
             if nama not in ada:
                 conn.execute(f"ALTER TABLE {tabel} ADD COLUMN {nama} {tipe}")
+    if versi != SKEMA_VERSI:
+        conn.execute(f"PRAGMA user_version = {int(SKEMA_VERSI)}")
     conn.commit()
 
 
@@ -58,9 +79,31 @@ def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     try:
+        if DB_PATH.stat().st_size and versi_skema(conn) < SKEMA_VERSI:
+            cadangkan_sebelum_migrasi(conn)
         pastikan_skema(conn)
     finally:
         conn.close()
+
+
+def cadangkan_sebelum_migrasi(conn, folder: Path | None = None) -> Path | None:
+    """D4: salinan database sebelum skema/data master diperbarui oleh versi aplikasi baru (tidak dipangkas)."""
+    from lokasi import folder_cadangan
+
+    try:
+        folder = Path(folder or folder_cadangan())
+        folder.mkdir(parents=True, exist_ok=True)
+        tujuan = folder / f"coststruct-sebelum-migrasi-v{versi_skema(conn)}-{date.today():%Y%m%d}.db"
+        if tujuan.is_file():
+            return None
+        salinan = sqlite3.connect(tujuan)
+        try:
+            conn.backup(salinan)
+        finally:
+            salinan.close()
+        return tujuan
+    except (OSError, sqlite3.Error):  # cadangan gagal tidak boleh menghentikan aplikasi; cadangan harian tetap ada
+        return None
 
 
 def periksa_integritas() -> None:
@@ -95,13 +138,13 @@ def cadangkan_database(simpan: int = 7, folder: Path | None = None) -> Path | No
     finally:
         salinan.close()
         sumber.close()
-    for lama in sorted(folder.glob("coststruct-*.db"))[:-simpan]:
+    for lama in sorted(folder.glob("coststruct-[0-9]*.db"))[:-simpan]:  # cadangan sebelum-migrasi tidak dipangkas
         lama.unlink(missing_ok=True)
     return tujuan
 
 
 def siapkan_database():
-    """Skema + data master pekerjaan & harga. Dipanggil saat aplikasi dibuka."""
+    """Skema + data master pekerjaan & harga. Dipanggil saat aplikasi dibuka, setelah cadangan harian dibuat."""
     from database.seed_data import seed_pekerjaan
 
     init_db()

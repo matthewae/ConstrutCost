@@ -529,6 +529,18 @@ def tulis_rab_lengkap(wb, data: dict, opsi, info_dokumen: list) -> str:
             sel(wa, r, 4, (satuan or "") + ("" if bawaan else "   ● diubah dari nilai bawaan"))
             r += 1
         r += 1
+    am = data.get("asumsi_model") or {}
+    if am.get("asumsi") or am.get("perlu_dicek"):
+        baris_seksi(wa, r, 4)
+        wa.cell(r, 2, "Asumsi otomatis dari model (lantai dasar, sumber luas lantai dan plafon)")
+        r += 1
+        for jenis, daftar in (("Asumsi", am.get("asumsi") or []), ("Perlu diperiksa", am.get("perlu_dicek") or [])):
+            for teks in daftar:
+                sel(wa, r, 1)
+                sel(wa, r, 2, teks, al=bungkus)
+                sel(wa, r, 3, jenis, al=kanan)
+                r += 1
+        r += 1
     mat = (data.get("material") or {}).get("proyek") or []
     if mat:
         baris_seksi(wa, r, 4)

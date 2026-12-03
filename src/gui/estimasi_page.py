@@ -156,7 +156,7 @@ LABEL_DIMENSI = [
     ("luas_bukaan", "Luas bukaan", "m²"),
 ]
 LABEL_SUMBER = {
-    "qto": "Qto IFC", "geometri": "Geometri", "atribut": "Atribut IFC", "turunan": "Turunan", "manual": "Manual",
+    "qto": "Qto IFC", "qto_bruto-bukaan": "Qto IFC bruto − bukaan", "qto_bruto": "Qto IFC bruto", "geometri": "Geometri", "atribut": "Atribut IFC", "turunan": "Turunan", "manual": "Manual",
 }
 JENIS_CHIP_SUMBER = {"Qto IFC": "info", "Manual": "peringatan"}
 
@@ -1605,6 +1605,13 @@ class EstimasiPage(QWidget):
     def _setelah_riwayat(self, pesan: str):
         self.muat()
         tema.toast(self, pesan)
+
+    def kosongkan_riwayat(self, alasan: str) -> None:
+        """B7: data proyek diubah dari luar halaman ini (mis. harga diterapkan ke semua proyek). Potret undo/redo
+        lama tidak lagi sesuai (memulihkannya akan mengembalikan subtotal ke harga lama), jadi riwayat dikosongkan."""
+        if self.riwayat.count():
+            self.riwayat.clear()
+            catat("riwayat", f"Riwayat urungkan dikosongkan: {alasan}", self.proyek_id)
 
     def _harga_sel_diubah(self, hasil_id: int, spin):
         nilai = spin.value()

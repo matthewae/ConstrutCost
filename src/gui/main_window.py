@@ -322,6 +322,8 @@ class MainWindow(QMainWindow):
     def _setelah_harga_diterapkan(self):
         # UC-04 langkah 10: kembali ke hasil estimasi yang sedang dikerjakan dengan total terbaru
         if self._estimasi is not None:
+            # B7: subtotal semua baris berubah di luar halaman estimasi; potret undo lama memuat harga lama
+            self._estimasi.kosongkan_riwayat("harga satuan baru diterapkan ke estimasi")
             self._estimasi.muat()
             self.grup_nav.button(NAV_PROYEK).setChecked(True)
             self.stack.setCurrentWidget(self._estimasi)

@@ -16,8 +16,10 @@ Fungsi ekspor/impor yang sama dipakai untuk menduplikasi proyek (KF-9).
 """
 
 import json
+import math
 import re
 import shutil
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +31,10 @@ FORMAT = "coststruct-proyek"
 VERSI = 1
 EKSTENSI = ".coststruct"
 _INFO = ("nama_proyek", "path_file_ifc", "lokasi", "pemilik", "tahun_anggaran", "parameter", "material")
+# G1: batas ukuran isi arsip (setelah didekompresi) agar file rusak / "zip bomb" tidak menghabiskan memori & disk
+MAKS_JSON = 256 * 1024 * 1024
+MAKS_IFC = 2 * 1024 * 1024 * 1024
+_NAMA_KOLOM = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class BerkasTidakValid(ValueError):
@@ -84,21 +90,54 @@ def ekspor_data(proyek_id: int) -> dict:
 
 def _insert(conn, tabel: str, row: dict) -> int:
     kolom = list(row)
+    if not all(isinstance(k, str) and _NAMA_KOLOM.match(k) for k in kolom):  # nama kolom masuk ke teks SQL
+        raise BerkasTidakValid("Isi file proyek rusak (nama kolom tidak sah).")
     return conn.execute(
         f"INSERT INTO {tabel} ({', '.join(kolom)}) VALUES ({', '.join('?' * len(kolom))})",
         [row[k] for k in kolom],
     ).lastrowid
 
 
-def _kolom_tabel(conn, tabel: str) -> set:
-    return {r[1] for r in conn.execute(f"PRAGMA table_info({tabel})")}
+def _kolom_tabel(conn, tabel: str) -> dict:
+    """{nama kolom: tipe deklarasi (huruf besar)}."""
+    return {r[1]: (r[2] or "").upper() for r in conn.execute(f"PRAGMA table_info({tabel})")}
+
+
+def _nilai_kolom(tabel: str, kolom: str, tipe: str, v):
+    """G1: nilai dari file harus skalar; kolom angka harus berisi angka hingga (bukan teks/NaN/list)."""
+    if v is None:
+        return None
+    if isinstance(v, (list, dict, tuple)):
+        raise BerkasTidakValid(f"Isi file proyek rusak ({tabel}.{kolom} bukan nilai tunggal).")
+    if any(t in tipe for t in ("INT", "REAL", "FLOA", "DOUB", "NUM")):
+        if isinstance(v, bool):
+            return int(v)
+        if isinstance(v, str):
+            try:
+                v = float(v.replace(",", ".")) if v.strip() else None
+            except ValueError:
+                raise BerkasTidakValid(f"Isi file proyek rusak ({tabel}.{kolom} harus berupa angka).") from None
+            if v is None:
+                return None
+        if not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)):
+            raise BerkasTidakValid(f"Isi file proyek rusak ({tabel}.{kolom} harus berupa angka).")
+        if "INT" in tipe and isinstance(v, float) and v.is_integer():
+            return int(v)
+        return v
+    if not isinstance(v, (str, int, float)):
+        raise BerkasTidakValid(f"Isi file proyek rusak ({tabel}.{kolom}).")
+    return v
 
 
 def impor_data(data: dict, nama: str | None = None, path_ifc: str | None = None) -> int:
     """Buat proyek baru dari data hasil ekspor_data(). Return id proyek baru."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise BerkasTidakValid("File ini bukan file proyek CostStruct.")
-    if int(data.get("versi", 0)) > VERSI:
+    try:
+        versi = int(data.get("versi", 0))
+    except (TypeError, ValueError, OverflowError):
+        raise BerkasTidakValid("File proyek rusak (versi format tidak dikenal).") from None
+    if versi > VERSI:
         raise BerkasTidakValid("File proyek dibuat oleh versi CostStruct yang lebih baru. Perbarui aplikasi.")
     from database.init_db import pastikan_skema
     from database.seed_data import seed_pekerjaan
@@ -113,15 +152,21 @@ def impor_data(data: dict, nama: str | None = None, path_ifc: str | None = None)
     conn = _connect()
     try:
         conn.execute("BEGIN")
-        info = {k: v for k, v in (data.get("proyek") or {}).items() if k in _INFO}
-        info["nama_proyek"] = (nama or info.get("nama_proyek") or "Proyek").strip()
+        skema = {}
+
+        def bersih(tabel, row, buang=("id",)):
+            """Hanya kolom yang ada di tabel (nama kolom dari file tidak pernah masuk SQL), nilai diperiksa."""
+            if not isinstance(row, dict):
+                raise BerkasTidakValid(f"Isi file proyek rusak (baris {tabel} tidak sah).")
+            ada = skema.setdefault(tabel, _kolom_tabel(conn, tabel))
+            return {k: _nilai_kolom(tabel, k, ada[k], v) for k, v in row.items() if k in ada and k not in buang}
+
+        proyek = data.get("proyek") or {}
+        info = bersih("proyek", {k: v for k, v in proyek.items() if k in _INFO} if isinstance(proyek, dict) else proyek)
+        info["nama_proyek"] = (nama or str(info.get("nama_proyek") or "") or "Proyek").strip() or "Proyek"
         if path_ifc is not None:
             info["path_file_ifc"] = path_ifc
         pid = _insert(conn, "proyek", info)
-
-        def bersih(tabel, row, buang=("id",)):
-            ada = _kolom_tabel(conn, tabel)
-            return {k: v for k, v in row.items() if k in ada and k not in buang}
 
         peta_tipe = {}
         for t in data.get("tipe_penulangan", []):
@@ -139,14 +184,14 @@ def impor_data(data: dict, nama: str | None = None, path_ifc: str | None = None)
             k = h.get("kode_pekerjaan")
             if k not in kode_ke_id:  # pekerjaan tidak dikenal di database ini: buat dari potret harga
                 snap = (data.get("harga") or {}).get(k)
-                if not snap:
+                if not snap or not isinstance(k, str):
                     raise BerkasTidakValid(f"Pekerjaan '{k}' tidak dikenal dan tidak ada data harganya di file.")
-                kode_ke_id[k] = _insert(conn, "pekerjaan", {
+                kode_ke_id[k] = _insert(conn, "pekerjaan", {**bersih("pekerjaan", {
                     "kode_ahsp": k, "nama_pekerjaan": snap["nama_pekerjaan"], "kategori": snap["kategori"],
                     "satuan": snap["satuan"], "catatan": "Dari file proyek",
-                })
+                })})
                 for c in snap.get("komponen", []):
-                    _insert(conn, "komponen_harga", {**c, "pekerjaan_id": kode_ke_id[k]})
+                    _insert(conn, "komponen_harga", {**bersih("komponen_harga", c), "pekerjaan_id": kode_ke_id[k]})
             row = {**bersih("hasil_estimasi", h, ("id", "kode_pekerjaan")), "proyek_id": pid, "pekerjaan_id": kode_ke_id[k]}
             row["elemen_id"] = peta_elemen.get(h.get("elemen_id"))
             _insert(conn, "hasil_estimasi", row)
@@ -155,7 +200,7 @@ def impor_data(data: dict, nama: str | None = None, path_ifc: str | None = None)
     except BerkasTidakValid:
         conn.rollback()
         raise
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, sqlite3.Error) as e:
         conn.rollback()
         raise BerkasTidakValid(f"Isi file proyek rusak atau tidak lengkap ({e}).") from None
     finally:
@@ -200,12 +245,21 @@ def baca_berkas(path) -> dict:
         raise BerkasTidakValid(f"File tidak ditemukan:\n{path}")
     try:
         with zipfile.ZipFile(path) as z:
-            data = json.loads(z.read("proyek.json").decode("utf-8"))
-            data["_ada_ifc"] = "model.ifc" in z.namelist()
-    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, json.JSONDecodeError):
+            info = z.getinfo("proyek.json")
+            if info.file_size > MAKS_JSON:
+                raise BerkasTidakValid("Isi file proyek terlalu besar untuk dibuka (lebih dari 256 MB).")
+            if "model.ifc" in z.namelist() and z.getinfo("model.ifc").file_size > MAKS_IFC:
+                raise BerkasTidakValid("Model IFC di dalam file proyek terlalu besar (lebih dari 2 GB).")
+            data = json.loads(z.read(info).decode("utf-8"))
+            ada_ifc = "model.ifc" in z.namelist()
+    except BerkasTidakValid:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, KeyError, UnicodeDecodeError, json.JSONDecodeError,
+            RecursionError, NotImplementedError, OSError, EOFError):
         raise BerkasTidakValid("File ini bukan file proyek CostStruct atau isinya rusak.") from None
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise BerkasTidakValid("File ini bukan file proyek CostStruct.")
+    data["_ada_ifc"] = ada_ifc
     return data
 
 
@@ -227,8 +281,12 @@ def buka_berkas(path, folder_ifc=None, nama: str | None = None) -> int:
         while tujuan.exists():
             tujuan = folder / f"{Path(nama_ifc).stem} ({n}).ifc"
             n += 1
-        with zipfile.ZipFile(path) as z, z.open("model.ifc") as src, open(tujuan, "wb") as dst:
-            shutil.copyfileobj(src, dst)
+        try:
+            with zipfile.ZipFile(path) as z, z.open("model.ifc") as src, open(tujuan, "wb") as dst:
+                shutil.copyfileobj(src, dst)  # ZipExtFile berhenti di ukuran yang dinyatakan & memeriksa CRC
+        except (zipfile.BadZipFile, OSError, EOFError) as e:
+            tujuan.unlink(missing_ok=True)
+            raise BerkasTidakValid(f"Model IFC di dalam file proyek rusak dan tidak bisa disalin ({e}).") from None
         path_ifc = str(tujuan)
     pid = impor_data(data, nama=nama, path_ifc=path_ifc)
     catat("berkas", f"Proyek dibuka dari file {path}" + (f", model IFC disalin ke {path_ifc}" if path_ifc else ""), pid)

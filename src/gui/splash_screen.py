@@ -296,20 +296,27 @@ class SplashScreen(QWidget):
                 from database.init_db import periksa_integritas
 
                 periksa_integritas()  # KNF-9: database rusak dikenali sebelum dipakai
+                from database.init_db import cadangkan_database
+
+                cadangan, galat_cadangan = None, None
+                try:  # D4: cadangan harian dibuat SEBELUM migrasi skema & pembaruan data master harga
+                    cadangan = cadangkan_database()
+                except Exception as e:
+                    galat_cadangan = e
                 siapkan_database()  # idempotent: skema + data master harga
                 get_all_proyek()
                 from aktivitas import catat, pangkas
-                from database.init_db import cadangkan_database
                 from lokasi import folder_data
 
                 catat("aplikasi", f"Aplikasi dibuka ({VERSI_APLIKASI}), folder data: {folder_data()}")
+                if cadangan:
+                    catat("aplikasi", f"Cadangan database harian dibuat: {cadangan.name}")
+                if galat_cadangan:
+                    catat("aplikasi", f"Cadangan database dilewati: {galat_cadangan}", tingkat="PERINGATAN")
                 try:  # perawatan rutin: kegagalannya tidak boleh menghentikan aplikasi
                     pangkas()
-                    cadangan = cadangkan_database()
-                    if cadangan:
-                        catat("aplikasi", f"Cadangan database harian dibuat: {cadangan.name}")
                 except Exception as e:
-                    catat("aplikasi", f"Cadangan / pemangkasan log dilewati: {e}", tingkat="PERINGATAN")
+                    catat("aplikasi", f"Pemangkasan log dilewati: {e}", tingkat="PERINGATAN")
             except Exception as e:
                 self.timer.stop()
                 self.setWindowFlag(Qt.WindowStaysOnTopHint, False)
@@ -337,6 +344,21 @@ class SplashScreen(QWidget):
         self.close()
 
 
+def kunci_satu_instans(folder=None):
+    """B7 / G6: satu instans aplikasi per folder data. Return QLockFile yang terkunci, atau None bila instans lain
+    sedang berjalan. Kunci basi (aplikasi sebelumnya berhenti tiba-tiba) dibersihkan QLockFile secara otomatis."""
+    from pathlib import Path
+
+    from PySide6.QtCore import QLockFile
+
+    from lokasi import folder_data
+
+    folder = Path(folder or folder_data())
+    folder.mkdir(parents=True, exist_ok=True)
+    kunci = QLockFile(str(folder / "coststruct.lock"))
+    return kunci if kunci.tryLock(200) else None
+
+
 def main(berkas_awal: str | None = None):
     from aktivitas import siapkan_log
     from gui.galat import pasang_penangkap_galat, pasang_terjemahan
@@ -357,6 +379,16 @@ def main(berkas_awal: str | None = None):
     except Exception:  # database belum siap / rusak: tema bawaan, galat ditangani tahap pemeriksaan database
         tema.terapkan(app)
     app.setWindowIcon(tema.ikon_aplikasi())
+    kunci = kunci_satu_instans()
+    if kunci is None:
+        from PySide6.QtWidgets import QMessageBox
+
+        QMessageBox.information(
+            None, "CostStruct Sudah Terbuka",
+            "CostStruct sudah berjalan di jendela lain. Gunakan jendela tersebut (menu Proyek untuk membuka file) "
+            "agar dua jendela tidak saling menimpa data proyek yang sama.")
+        return
+    app.kunci_instans = kunci  # dilepas otomatis saat aplikasi ditutup
     splash = SplashScreen(berkas_awal)
     splash.show()
     sys.exit(app.exec())

@@ -129,8 +129,20 @@ def ambil_data_export(proyek_id: int) -> dict:
         "komponen": komponen_pekerjaan(r["pekerjaan_id"] for r in baris),  # analisa AHSP: kebutuhan bahan
         "material": daftar_material(proyek_id),
         "parameter": daftar_parameter(proyek_id),
+        "asumsi_model": _asumsi_model(proyek_id),
         "perbandingan_fondasi": _perbandingan_fondasi(proyek_id),
     }
+
+
+def _asumsi_model(proyek_id: int) -> dict:
+    """Lantai dasar & sumber luas yang dipakai rule engine (sheet ASUMSI); kosong bila gagal dihitung."""
+    from estimasi_service import asumsi_proyek
+
+    try:
+        return asumsi_proyek(proyek_id)
+    except Exception:
+        log.exception("Asumsi model gagal dihitung")
+        return {"asumsi": [], "perlu_dicek": []}
 
 
 def _perbandingan_fondasi(proyek_id: int) -> dict | None:
@@ -156,6 +168,10 @@ def daftar_parameter(proyek_id: int) -> list:
             v = getattr(p, kunci)
             if kunci in PILIHAN:
                 teks = PILIHAN[kunci].get(int(v), str(v))
+            elif kunci == "elevasi_lantai_dasar":
+                from database.parameter_repository import teks_nilai
+
+                teks = teks_nilai(kunci, v)
             else:
                 teks = f"{v:.{desimal}f}".replace(".", ",") if isinstance(v, float) else str(v)
             hasil.append((grup, label, teks, satuan, v == getattr(PARAMETER_DEFAULT, kunci)))
@@ -418,12 +434,58 @@ def _kolom_tabel(opsi: OpsiExport, jenis: str = "rab", ada_catatan: bool = False
 # ---------------------------------------------------------------- Excel
 
 
+# ---------------------------------------------------------------- G2: injeksi rumus Excel
+# Fungsi spreadsheet yang dipakai rumus buatan CostStruct. Rumus lain (HYPERLINK, WEBSERVICE, DDE "cmd|...", dll.)
+# hanya mungkin berasal dari teks IFC / isian pengguna sehingga disimpan sebagai teks biasa.
+FUNGSI_RUMUS_AMAN = {
+    "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT", "IF", "IFERROR", "ROUND", "ROUNDDOWN", "ROUNDUP", "PI", "VLOOKUP",
+    "MATCH", "INDEX", "FALSE", "TRUE", "MAX", "MIN", "ABS", "CEILING", "INT", "AND", "OR", "NOT", "N", "MOD",
+    "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "AVERAGE", "ISNUMBER", "ISBLANK", "SQRT", "POWER", "FLOOR",
+}
+_FUNGSI = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
+_RUMUS_CURIGA = re.compile(r"://|\||\\\\|\[\d+\]")
+
+
+def teks_aman(nilai):
+    """Teks dari IFC atau isian pengguna (nama elemen, proyek, pemilik, catatan, ...) yang diawali '=' tidak boleh
+    menjadi rumus di Excel: diberi spasi di depannya. Bekerja rekursif pada dict, list, dan tuple."""
+    if isinstance(nilai, str):
+        return " " + nilai if nilai.startswith("=") else nilai
+    if isinstance(nilai, dict):
+        return {k: teks_aman(v) for k, v in nilai.items()}
+    if isinstance(nilai, list):
+        return [teks_aman(v) for v in nilai]
+    if isinstance(nilai, tuple):
+        return tuple(teks_aman(v) for v in nilai)
+    return nilai
+
+
+def amankan_rumus(wb) -> int:
+    """Lapis kedua sebelum menyimpan: sel rumus yang memakai fungsi di luar FUNGSI_RUMUS_AMAN atau merujuk alamat
+    luar (URL, DDE, UNC, buku kerja lain) diubah menjadi teks. Return jumlah sel yang diamankan."""
+    n = 0
+    for ws in wb.worksheets:
+        for baris in ws.iter_rows():
+            for c in baris:
+                if c.data_type != "f" or not isinstance(c.value, str):
+                    continue
+                fungsi = {f.upper() for f in _FUNGSI.findall(c.value)}
+                if fungsi - FUNGSI_RUMUS_AMAN or _RUMUS_CURIGA.search(c.value):
+                    c.value = " " + c.value
+                    c.data_type = "s"
+                    n += 1
+    if n:
+        log.warning("Export Excel: %d sel berisi rumus tidak dikenal disimpan sebagai teks", n)
+    return n
+
+
 def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -> str:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter as L
 
     opsi = opsi or OpsiExport()
+    data, meta = teks_aman(data), teks_aman(meta)  # G2: teks dari IFC / pengguna tidak menjadi rumus
     # gaya sama dengan format RAB konsultan (export_rab.py): Arial 9, kepala tabel biru tua, bagian biru muda
     f_norm = Font(name="Arial", size=9)
     f_bold = Font(name="Arial", size=9, bold=True)
@@ -962,6 +1024,7 @@ def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -
     if "Detail_Elemen" in wb.sheetnames:  # rincian per elemen selalu sheet terakhir
         wb.move_sheet("Detail_Elemen", len(wb.sheetnames) - 1 - wb.sheetnames.index("Detail_Elemen"))
 
+    amankan_rumus(wb)
     path = tulis_aman(path, lambda tmp: wb.save(tmp))
     catat("export", f"Export Excel: {path} (isi: {_isi(opsi)}; kolom: {', '.join(opsi.kolom) or '-'})", data.get("proyek_id"))
     return str(path)

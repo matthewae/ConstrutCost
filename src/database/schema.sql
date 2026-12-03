@@ -161,3 +161,9 @@ CREATE TABLE IF NOT EXISTS log_aktivitas (
     detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_log_waktu ON log_aktivitas (waktu);
+
+-- Indeks kueri yang paling sering (D4): hasil & elemen per proyek, hasil per elemen, komponen per pekerjaan.
+CREATE INDEX IF NOT EXISTS idx_hasil_proyek ON hasil_estimasi (proyek_id);
+CREATE INDEX IF NOT EXISTS idx_hasil_elemen ON hasil_estimasi (elemen_id);
+CREATE INDEX IF NOT EXISTS idx_elemen_proyek ON elemen_proyek (proyek_id);
+CREATE INDEX IF NOT EXISTS idx_komponen_pekerjaan ON komponen_harga (pekerjaan_id);

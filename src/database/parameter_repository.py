@@ -11,7 +11,13 @@ from dataclasses import fields, replace
 
 from aktivitas import catat
 from database.estimasi_repository import _connect
-from rules.parameter import JENIS_FONDASI_KOLOM, JENIS_MENERUS, PARAMETER_DEFAULT, ParameterEstimasi
+from rules.parameter import (
+    JENIS_FONDASI_KOLOM,
+    JENIS_MENERUS,
+    LANTAI_DASAR_OTOMATIS,
+    PARAMETER_DEFAULT,
+    ParameterEstimasi,
+)
 
 # (kunci, label, satuan, minimum, maksimum, desimal) per kelompok, untuk dialog Parameter Aturan
 PARAMETER_EDIT = {
@@ -53,6 +59,9 @@ PARAMETER_EDIT = {
         ("tebal_pasir_lantai", "Pasir bawah lantai", "m", 0.0, 0.3, 2),
         ("tebal_lantai_kerja", "Lantai kerja / rabat", "m", 0.0, 0.2, 2),
         ("kedalaman_fondasi_telapak", "Kedalaman dasar footplate / fondasi beton", "m", 0.5, 4.0, 2),
+    ],
+    "Lantai dasar (dasar fondasi turunan, sloof, persiapan, urugan lantai)": [
+        ("elevasi_lantai_dasar", "Lantai dasar", "m", LANTAI_DASAR_OTOMATIS, 999.0, 3),
     ],
     "Pekerjaan persiapan": [
         ("jarak_bowplank", "Jarak bowplank dari as dinding luar", "m", 0.5, 3.0, 2),
@@ -128,6 +137,9 @@ def validasi_parameter(nilai: dict) -> dict:
         if k in PILIHAN:
             if int(round(v)) not in PILIHAN[k]:
                 raise ParameterTidakValid(f"Pilihan '{label}' tidak dikenal.")
+        elif k == "elevasi_lantai_dasar":
+            if v != LANTAI_DASAR_OTOMATIS and not -50.0 <= v <= 300.0:
+                raise ParameterTidakValid("Elevasi lantai dasar harus −50 sampai 300 m, atau otomatis.")
         elif not lo <= v <= hi:
             raise ParameterTidakValid(f"{label} harus {lo:g} sampai {hi:g} {sat}.")
         hasil[k] = int(round(v)) if _TIPE[k] in (int, "int") else v
@@ -150,10 +162,24 @@ def teks_nilai(k: str, v) -> str:
     """Nilai parameter untuk ditampilkan/dicatat: label pilihan, 'otomatis', atau angka + satuan."""
     if k in PILIHAN:
         return PILIHAN[k].get(int(round(v)), str(v))
+    if k == "elevasi_lantai_dasar":
+        return "otomatis" if v == LANTAI_DASAR_OTOMATIS else f"level elevasi {v:+.3f} m"
     label, sat, lo, hi, d = _SPEK[k]
     if v == 0 and "otomatis" in label:
         return "otomatis"
     return f"{v:g} {sat}".strip()
+
+
+def daftar_level(proyek_id: int) -> list:
+    """[(elevasi, nama level)] dari elemen tersimpan, urut naik, untuk pilihan lantai dasar."""
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT lantai, elevasi_lantai FROM elemen_proyek WHERE proyek_id = ? AND elevasi_lantai IS NOT NULL "
+            "GROUP BY ROUND(elevasi_lantai, 3) ORDER BY elevasi_lantai", (proyek_id,)).fetchall()
+    finally:
+        conn.close()
+    return [(round(r["elevasi_lantai"], 3), r["lantai"] or "(tanpa nama)") for r in rows]
 
 
 def simpan_parameter(proyek_id: int, nilai: dict) -> None:

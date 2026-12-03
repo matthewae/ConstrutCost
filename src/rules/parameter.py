@@ -61,6 +61,10 @@ class ParameterEstimasi:
     tebal_lantai_kerja: float = 0.05  # m, lantai kerja f'c 7,5 MPa bawah footplate / rabat lantai
     kedalaman_fondasi_telapak: float = 1.00  # m, muka tanah ke dasar footplate (tanpa lantai kerja)
 
+    # --- Lantai dasar (dasar fondasi turunan, sloof, persiapan, urugan lantai) ---
+    # LANTAI_DASAR_OTOMATIS = dideteksi dari model (rules/konteks.py); nilai lain = elevasi level yang dipilih pengguna
+    elevasi_lantai_dasar: float = -999.0  # m
+
     # --- Pekerjaan persiapan ---
     jarak_bowplank: float = 1.50  # m, jarak bowplank dari as dinding luar
 
@@ -112,6 +116,7 @@ class ParameterEstimasi:
 
 
 PARAMETER_DEFAULT = ParameterEstimasi()
+LANTAI_DASAR_OTOMATIS = -999.0  # nilai bawaan elevasi_lantai_dasar: deteksi otomatis
 
 # Ukuran sloof turunan bila parameter = 0 (otomatis): (lebar, tinggi) m menurut jumlah lantai bangunan.
 SLOOF_OTOMATIS = {1: (0.15, 0.20), 2: (0.20, 0.30)}

@@ -150,6 +150,14 @@ def pekerjaan_tanah(e: dict) -> str | None:
     return "TNH.PASIR.LANTAI" if lantai else "TNH.PASIR.FONDASI"
 
 
+# Ruang yang bukan ruang berlantai/berplafon: area atap, loteng, void, shaft (tidak diberi keramik maupun plafon).
+_RUANG_NONLANTAI = re.compile(r"(?<![a-z])(roof|atap|attic|loteng|void|shaft|plenum)(?![a-z])", re.IGNORECASE)
+
+
+def ruang_nonlantai(e: dict) -> bool:
+    return e.get("kelas") == "SPACE" and bool(_RUANG_NONLANTAI.search(e.get("nama") or ""))
+
+
 def bordes(e: dict) -> bool:
     return e.get("kelas") == "SLAB" and (
         (e.get("predefined_type") or "") == "LANDING" or bool(_BORDES.search(e.get("nama") or ""))

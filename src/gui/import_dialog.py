@@ -240,6 +240,13 @@ def tampilkan_hasil_proses(parent, judul: str, r: dict) -> None:
         )
     else:
         kotak.setIcon(QMessageBox.Information)
+    if r.get("asumsi"):  # B2/B3: lantai dasar dan sumber luas lantai/plafon yang dipakai
+        teks += "\n\nAsumsi yang dipakai:\n" + "\n".join(f"• {a}" for a in r["asumsi"])
+    if r.get("perlu_dicek"):
+        kotak.setIcon(QMessageBox.Warning)
+        teks += "\n\nPerlu diperiksa:\n" + "\n".join(f"• {a}" for a in r["perlu_dicek"][:4])
+        if len(r["perlu_dicek"]) > 4:
+            teks += f"\n• … dan {len(r['perlu_dicek']) - 4} lainnya (lihat rincian)."
     if r["peringatan"]:
         teks += (
             f"\n\n{len(r['peringatan'])} catatan (elemen yang dilewati, bukan beton, atau tidak dihitung). "

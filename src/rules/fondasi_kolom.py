@@ -135,7 +135,9 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
         return [e for e in elemen if e["kelas"] == kelas and e.get("di_lantai_dasar") and e.get("luas")
                 and not e.get("di_luar_bangunan") and all(f(e) for f in syarat)]
 
-    sumber = bidang("SLAB", lambda e: not bordes(e) and (beton(e) or rabat(e)))
+    # pelat struktur atau rabat yang menjadi satu-satunya alas (konteks.py: bidang_lantai); rabat di bawah pelat struktur
+    # tidak menambah luas pelat cakar
+    sumber = bidang("SLAB", lambda e: not bordes(e) and e.get("bidang_lantai", beton(e) or rabat(e)))
     if not sumber:
         sumber = bidang("FLOOR")
     if not sumber:

@@ -195,6 +195,8 @@ def jalankan_estimasi(proyek_id: int, model=None, progress=None, parameter=None)
             "baris_hasil": n_hasil,
             "peringatan": peringatan,
             "konteks": konteks,
+            "asumsi": list(konteks.asumsi),  # B2/B3: keputusan otomatis yang ditampilkan ke pengguna
+            "perlu_dicek": list(konteks.peringatan),
         }
     finally:
         conn.close()
@@ -214,6 +216,21 @@ def _baris_ke_elemen(row) -> dict:
     return el
 
 
+def asumsi_proyek(proyek_id: int) -> dict:
+    """B2/B3: keputusan otomatis rule engine (lantai dasar, sumber luas lantai/plafon) dan kondisi model yang perlu
+    diperiksa, dihitung dari elemen tersimpan. {'asumsi': [...], 'perlu_dicek': [...]}."""
+    conn = _connect()
+    try:
+        semua = [_baris_ke_elemen(r) for r in conn.execute("SELECT * FROM elemen_proyek WHERE proyek_id = ?",
+                                                             (proyek_id,))]
+    finally:
+        conn.close()
+    if not semua:
+        return {"asumsi": [], "perlu_dicek": []}
+    k = siapkan_konteks(semua, muat_parameter(proyek_id))
+    return {"asumsi": list(k.asumsi), "perlu_dicek": list(k.peringatan)}
+
+
 def ambil_elemen(elemen_id: int) -> dict | None:
     """Satu baris elemen_proyek (sumber_dimensi sudah berupa dict)."""
     conn = _connect()
@@ -229,11 +246,13 @@ def hitung_ulang_elemen(elemen_id: int, dimensi: dict, parameter=None) -> dict:
 
     `dimensi` berisi dimensi primer dan/atau turunan (lihat rules/dimensi.py). Dimensi turunan
     yang tidak diisi dan dipengaruhi dimensi yang diubah dihitung ulang dengan asumsi bentuk
-    reguler; yang tidak terpengaruh tetap memakai nilai dari model. Hanya baris
-    hasil_estimasi milik elemen ini yang diganti (termasuk volume yang sebelumnya diedit manual);
-    elemen lain tidak tersentuh.
+    reguler; yang tidak terpengaruh tetap memakai nilai dari model. Baris hasil_estimasi elemen ini
+    diganti (termasuk volume yang sebelumnya diedit manual). Elemen lain yang hasilnya bergantung pada
+    fakta tingkat bangunan (mis. bowplank dari keliling dinding luar) ikut dihitung ulang dengan volume
+    manual, harga khusus, dan catatannya dipertahankan, sehingga hasil = hitung ulang penuh (KNF-3).
 
-    Return {"baris": jumlah item pekerjaan baru, "dilewati": [...], "berubah": [kunci dimensi]}.
+    Return {"baris": jumlah item pekerjaan baru, "dilewati": [...], "berubah": [kunci dimensi],
+    "elemen_lain": [id elemen lain yang diselaraskan]}.
     Melempar DimensiTidakValid bila nilai tidak valid.
     """
     conn = _connect()
@@ -318,15 +337,20 @@ def hitung_ulang_elemen(elemen_id: int, dimensi: dict, parameter=None) -> dict:
         conn.execute("DELETE FROM hasil_estimasi WHERE elemen_id = ?", (elemen_id,))
         n = _simpan_hasil(conn, el["proyek_id"], elemen_id, hasil, harga, kode_ke_id, dilewati, el.get("material"))
         _pulihkan_khusus(conn, khusus)
+        # B6: elemen lain yang bergantung pada fakta bangunan (bowplank, bekisting balok, lantai dasar) ikut diselaraskan
+        lain = _selaraskan_elemen_lain(conn, el["proyek_id"], semua, konteks, parameter, harga, kode_ke_id,
+                                       {elemen_id})
         rapikan_tipe(conn, el["proyek_id"])
         conn.execute(
             "UPDATE proyek SET tanggal_diubah = CURRENT_TIMESTAMP WHERE id = ?", (el["proyek_id"],)
         )
         conn.commit()
         catat("dimensi", f"Ubah dimensi {el.get('nama') or elemen_id}: {', '.join(berubah)}; "
-              + ("dimensi kembali ke nilai model, tulangan model dipakai lagi" if kembali else "QTO elemen dihitung ulang"),
+              + ("dimensi kembali ke nilai model, tulangan model dipakai lagi" if kembali else "QTO elemen dihitung ulang")
+              + (f"; {len(lain)} elemen lain ikut diselaraskan" if lain else ""),
               el["proyek_id"])
-        return {"baris": n, "dilewati": dilewati, "berubah": berubah, "kembali_ke_model": kembali}
+        return {"baris": n, "dilewati": dilewati, "berubah": berubah, "kembali_ke_model": kembali,
+                "elemen_lain": lain}
     finally:
         conn.close()
 
@@ -413,6 +437,8 @@ def ubah_jenis_elemen(proyek_id: int, perubahan: dict, parameter=None) -> dict:
             n += _simpan_hasil(conn, proyek_id, el["id"], hasil, harga, kode_ke_id, catatan, el.get("material"))
         _pulihkan_khusus(conn, khusus)
         _pulihkan_volume_manual(conn, manual)
+        _selaraskan_elemen_lain(conn, proyek_id, semua, konteks, parameter, harga, kode_ke_id, set(ids))  # B6
+        rapikan_tipe(conn, proyek_id)
         conn.execute("UPDATE proyek SET tanggal_diubah = CURRENT_TIMESTAMP WHERE id = ?", (proyek_id,))
         conn.commit()
         teks = "; ".join(f"{e.get('nama') or e['id']} → {elemen_lain.label_pilihan(elemen_lain.kunci_pilihan(e['info_lain']))}"
@@ -449,6 +475,39 @@ def daftar_elemen_lain(proyek_id: int) -> list:
         d["manual"] = bool(i.get("manual"))
         hasil.append(d)
     return hasil
+
+
+def _selaraskan_elemen_lain(conn, proyek_id: int, semua: list, konteks, parameter, harga, kode_ke_id,
+                            kecuali: set) -> list:
+    """B6: setelah satu elemen diubah (Ubah Dimensi / Ubah Jenis), fakta tingkat bangunan bisa ikut berubah, mis.
+    keliling dinding luar (porsi bowplank), median tebal pelat (bekisting balok), atau lantai dasar. Elemen lain yang
+    hasil aturannya berubah dihitung ulang sehingga hasil sama dengan hitung ulang penuh (KNF-3). Volume yang diedit
+    manual, harga khusus, dan catatan pada elemen itu dipertahankan. Return [id elemen yang dihitung ulang]."""
+    lama = {}
+    for r in conn.execute("SELECT elemen_id, pekerjaan_id, volume_pekerjaan, uraian, diameter FROM hasil_estimasi "
+                          "WHERE proyek_id = ? AND elemen_id IS NOT NULL", (proyek_id,)):
+        lama.setdefault(r["elemen_id"], []).append(
+            (r["pekerjaan_id"], round(r["volume_pekerjaan"] or 0.0, 6), r["uraian"] or None, r["diameter"]))
+    pasang_tipe(conn, proyek_id, semua, parameter.batas_kemiringan_dak)
+    berubah = []
+    for el in semua:
+        if el["id"] in kecuali:
+            continue
+        hasil, _ = terapkan_rules(el, konteks, parameter)
+        peta = kode_elemen(*kode_ke_id, el.get("material"), conn)  # kode_ke_id = (peta proyek, kode_ahsp -> id)
+        if all(h.kode in peta for h in hasil):
+            baru = sorted((peta[h.kode], round(h.volume, 6), h.uraian or None, h.diameter) for h in hasil)
+            if baru == sorted(lama.get(el["id"], [])):
+                continue
+        conn.execute("UPDATE elemen_proyek SET tipe_id = ? WHERE id = ?", (el.get("tipe_id"), el["id"]))
+        khusus = _simpan_khusus(conn, "elemen_id = ?", (el["id"],))
+        manual = _simpan_volume_manual(conn, [el["id"]])
+        conn.execute("DELETE FROM hasil_estimasi WHERE elemen_id = ?", (el["id"],))
+        _simpan_hasil(conn, proyek_id, el["id"], hasil, harga, kode_ke_id, [], el.get("material"))
+        _pulihkan_khusus(conn, khusus)
+        _pulihkan_volume_manual(conn, manual)
+        berubah.append(el["id"])
+    return berubah
 
 
 def _simpan_volume_manual(conn, elemen_ids: list) -> dict:
@@ -575,6 +634,7 @@ def hitung_ulang_dari_elemen(proyek_id: int, parameter=None) -> dict:
         conn.execute("UPDATE proyek SET tanggal_diubah = CURRENT_TIMESTAMP WHERE id = ?", (proyek_id,))
         conn.commit()
         catat("estimasi", f"Hitung ulang dari elemen tersimpan: {n} item pekerjaan, {manual} volume manual diganti", proyek_id)
-        return {"baris": n, "peringatan": peringatan, "manual_diganti": manual}
+        return {"baris": n, "peringatan": peringatan, "manual_diganti": manual,
+                "asumsi": list(konteks.asumsi), "perlu_dicek": list(konteks.peringatan)}
     finally:
         conn.close()

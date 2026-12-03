@@ -84,7 +84,7 @@ def proses_semua(elemen: list, parameter=PARAMETER_DEFAULT, rules=RULES):
     """Jalankan preprocessor + rule engine untuk seluruh elemen satu model.
     Return (konteks, [(elemen, [HasilRule])], dilewati)."""
     konteks = siapkan_konteks(elemen, parameter)
-    keluaran, dilewati = [], []
+    keluaran, dilewati = [], list(konteks.peringatan)
     if konteks.pilihan_fondasi.get("teks"):
         dilewati.append(konteks.pilihan_fondasi["teks"])
     ada_dinding = any(e["kelas"] == ElementType.WALL.value for e in elemen)

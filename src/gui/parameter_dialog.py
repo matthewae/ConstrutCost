@@ -22,6 +22,7 @@ from database.parameter_repository import (
     PARAMETER_EDIT,
     PILIHAN,
     ParameterTidakValid,
+    daftar_level,
     muat_parameter,
     simpan_parameter,
     validasi_parameter,
@@ -29,7 +30,7 @@ from database.parameter_repository import (
 from estimasi_service import hitung_ulang_dari_elemen
 from gui import tema
 from gui.proses_latar import jalankan_di_latar
-from rules.parameter import PARAMETER_DEFAULT
+from rules.parameter import LANTAI_DASAR_OTOMATIS, PARAMETER_DEFAULT
 
 
 class _Pilihan(QComboBox):
@@ -50,6 +51,24 @@ class _Pilihan(QComboBox):
         i = self.findData(int(round(v)))
         if i >= 0:
             self.setCurrentIndex(i)
+
+
+class _PilihanLevel(_Pilihan):
+    """Pilihan lantai dasar: Otomatis atau salah satu level model (nilai = elevasi level)."""
+
+    def __init__(self, level: list, nilai_awal: float):
+        pilihan = {LANTAI_DASAR_OTOMATIS: "Otomatis (deteksi dari model)"}
+        for elev, nama in level:
+            pilihan[elev] = f"{nama} ({elev:+.2f} m)".replace(".", ",").replace("-", "−")
+        if nilai_awal != LANTAI_DASAR_OTOMATIS and not any(abs(nilai_awal - e) < 5e-4 for e in pilihan):
+            pilihan[nilai_awal] = f"Level elevasi {nilai_awal:+.2f} m (tidak ada di model)".replace(".", ",")
+        super().__init__(pilihan)
+
+    def setValue(self, v) -> None:
+        for i in range(self.count()):
+            if abs(float(self.itemData(i)) - v) < 5e-4:
+                self.setCurrentIndex(i)
+                return
 
 
 class ParameterDialog(QDialog):
@@ -97,7 +116,9 @@ class ParameterDialog(QDialog):
             g.setColumnStretch(0, 1)
             g.addWidget(tema.label(grup.upper(), "bagian"), 0, 0, 1, 4)
             for i, (k, label, sat, lo, hi, d) in enumerate(daftar, 1):
-                if k in PILIHAN:
+                if k == "elevasi_lantai_dasar":
+                    sp = _PilihanLevel(daftar_level(proyek_id), getattr(self._awal, k))
+                elif k in PILIHAN:
                     sp = _Pilihan(PILIHAN[k])
                     sp.setMinimumWidth(170)
                 else:
@@ -120,7 +141,7 @@ class ParameterDialog(QDialog):
                 g.addWidget(tema.label(label, "formLabel"), i, 0)
                 satuan = tema.label(sat, "formLabel")
                 satuan.setFixedWidth(48)
-                if k in PILIHAN:  # pilihan tanpa satuan: combo memakai kolom satuan agar teksnya terbaca utuh
+                if isinstance(sp, _Pilihan):  # pilihan tanpa satuan: combo memakai kolom satuan agar teksnya terbaca utuh
                     sp.setMinimumWidth(230)
                     g.addWidget(sp, i, 1, 1, 2)
                 else:
@@ -157,7 +178,9 @@ class ParameterDialog(QDialog):
         tanda, bawaan, d = self.tanda[k]
         nilai = self.spin[k].value()
         if abs(nilai - bawaan) > 10 ** -(d + 1):
-            if k in PILIHAN:
+            if k == "elevasi_lantai_dasar":
+                teks = "otomatis"
+            elif k in PILIHAN:
                 teks = PILIHAN[k][bawaan]
             elif bawaan == 0 and isinstance(self.spin[k], QDoubleSpinBox) and self.spin[k].specialValueText():
                 teks = "otomatis"

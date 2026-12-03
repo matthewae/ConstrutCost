@@ -241,7 +241,8 @@ def tulis_modul(hsd: list, ahsp: list, sumber: str, satuan_induk: dict | None = 
     baris += [f"    {k!r}: {v!r}," for k, v in satuan.items()]
     baris += ["}", "", "BAB = {"]
     baris += [f"    {k!r}: {v!r}," for k, v in sorted((bab or {}).items(), key=lambda x: int(x[0]))]
-    baris += ["}", ""]
+    baris += ["}", "", "", "# Koreksi data workbook disimpan terpisah agar tidak hilang saat modul ini dibuat ulang.",
+              "from database.koreksi_hspk import terapkan_koreksi  # noqa: E402", "", "terapkan_koreksi(SATUAN, AHSP)", ""]
     TUJUAN.write_text("\n".join(baris), encoding="utf-8")
 
 
