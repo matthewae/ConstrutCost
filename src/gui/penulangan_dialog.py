@@ -71,7 +71,7 @@ class PenulanganDialog(QDialog):
         lay.addWidget(tema.kepala_dialog(
             "Tipe Penulangan",
             "Elemen struktur dikelompokkan per penampang. Ubah konfigurasi tulangan sesuai gambar kerja; "
-            "pembesian seluruh proyek dihitung ulang: W = Σ(π d²/4 × 7850 × L_eff × n) × 1,05.",
+            "pembesian seluruh proyek dihitung ulang: W = Σ(π d²/4 × 7850 × L_eff × n), berat bersih terpasang.",
             "besi",
         )[0])
 
@@ -98,8 +98,8 @@ class PenulanganDialog(QDialog):
         self.tabel_besi = QTableWidget()
         v.addWidget(self.tabel_besi, stretch=1)
         v.addWidget(tema.label(
-            "Berat sudah termasuk sisa potongan 5% (Rumus 2.33). Jumlah batang = panjang total / 12 m, "
-            "dibulatkan ke atas.", "infoKecil", wrap=True,
+            "Berat bersih terpasang (Rumus 2.33); sisa potong 2–5% sudah ada di koefisien baja analisa HSPK. "
+            "Jumlah batang = panjang total × 1,05 (sisa potong) / 12 m, dibulatkan ke atas.", "infoKecil", wrap=True,
         ))
         self.tab.addTab(hal, "Kebutuhan Besi per Diameter")
 

@@ -26,6 +26,7 @@ from rules.penulangan import (
     label_tipe,
     validasi,
     PANJANG_BATANG,
+    SISA_POTONG_BELI,
 )
 
 _KOLOM_KONFIG = [f.name for f in fields(Penulangan) if f.name != "kelompok"]
@@ -178,8 +179,8 @@ def kembalikan_tipe_bawaan(tipe_id: int) -> Penulangan:
 
 
 def kebutuhan_besi(proyek_id: int) -> list:
-    """Rekap kebutuhan besi per diameter: berat (kg, termasuk sisa 5%), panjang (m'), dan jumlah
-    batang 12 m yang perlu dibeli. Hanya pembesian rinci (yang memakai rasio tidak berdiameter)."""
+    """Rekap kebutuhan besi per diameter: berat bersih (kg), panjang (m'), dan jumlah batang 12 m yang perlu
+    dibeli (panjang × SISA_POTONG_BELI). Hanya pembesian rinci (yang memakai rasio tidak berdiameter)."""
     conn = _connect()
     try:
         rows = conn.execute(
@@ -201,6 +202,6 @@ def kebutuhan_besi(proyek_id: int) -> list:
             "berat_per_m": wm,
             "panjang": panjang,
             "berat": berat,
-            "batang": math.ceil(panjang / PANJANG_BATANG - 1e-9),
+            "batang": math.ceil(panjang * SISA_POTONG_BELI / PANJANG_BATANG - 1e-9),
         })
     return hasil

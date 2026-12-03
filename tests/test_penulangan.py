@@ -38,22 +38,22 @@ def test_kolom_tulangan_utama_dan_sengkang():
 
     leff = 3.5 + 2 * 12 * 0.013  # kait 12d tiap ujung
     assert utama.kode == "BSI.KOLOM.U" and utama.diameter == 13
-    assert utama.berat == pytest.approx(6 * leff * berat_per_m(13) * 1.05)
+    assert utama.berat == pytest.approx(6 * leff * berat_per_m(13))
     assert utama.uraian == "Tulangan utama 6 D13"
 
     n = math.floor(3.5 / 0.15) + 1  # 24 sengkang
     panjang = 2 * (0.20 - 0.08) + 2 * (0.25 - 0.08) + 2 * 0.075
     assert sengkang.kode == "BSI.KOLOM.P" and sengkang.diameter == 10
-    assert sengkang.berat == pytest.approx(n * panjang * berat_per_m(10) * 1.05)
+    assert sengkang.berat == pytest.approx(n * panjang * berat_per_m(10))
     assert sengkang.uraian == "Sengkang Ø10-150"
-    assert "W_m D13" in utama.rumus and "1,05" in utama.rumus
+    assert "W_m D13" in utama.rumus and "1,05" not in utama.rumus  # Q1: berat bersih, sisa di koefisien HSPK
 
 
 def test_batang_lebih_dari_12m_diberi_lewatan():
     sloof = _el("FOOTING", predefined_type="FOOTING_BEAM", lebar=0.15, tebal=0.20, panjang=15.0, volume=0.45)
     utama = hitung(sloof)[0]
     leff = 15.0 + 2 * 12 * 0.013 + 1 * 40 * 0.013
-    assert utama.berat == pytest.approx(4 * leff * berat_per_m(13) * 1.05)
+    assert utama.berat == pytest.approx(4 * leff * berat_per_m(13))
     assert "40d" in utama.rumus
 
 
@@ -62,10 +62,10 @@ def test_pelat_persegi_dan_tidak_reguler():
     persegi = hitung(_el("SLAB", panjang=4.0, lebar=3.0, tebal=0.12, luas=12.0, volume=1.44), p)[0]
     nx, ny = math.floor(2.96 / 0.15) + 1, math.floor(3.96 / 0.15) + 1
     panjang = (nx * (3.96 + 0.24) + ny * (2.96 + 0.24)) * 2
-    assert persegi.berat == pytest.approx(panjang * berat_per_m(10) * 1.05)
+    assert persegi.berat == pytest.approx(panjang * berat_per_m(10))
 
     bebas = hitung(_el("SLAB", tebal=0.12, luas=12.0, volume=1.44), p)[0]
-    assert bebas.berat == pytest.approx(2 * 12.0 / 0.15 * 2 * berat_per_m(10) * 1.05)
+    assert bebas.berat == pytest.approx(2 * 12.0 / 0.15 * 2 * berat_per_m(10))
     assert bebas.uraian == "Tulangan Ø10-150 dua arah, 2 lapis penuh (atas & bawah)"
 
 
@@ -90,7 +90,7 @@ def test_pelat_lantai_dasar_tipe_tersendiri():
     assert kunci_tipe(_el("SLAB", tebal=0.12)) == ("PELAT", 0, 12)
     besi = hitung(dasar)[0]
     assert besi.kode == "BSI.PELAT.P" and besi.diameter == 8
-    assert besi.berat / 100.0 == pytest.approx(2 / 0.15 * berat_per_m(8) * 1.05)  # ±5,5 kg/m²
+    assert besi.berat / 100.0 == pytest.approx(2 / 0.15 * berat_per_m(8))  # ±5,2 kg/m² (berat bersih)
     assert 5.0 < besi.berat / 100.0 < 6.0
     assert label_tipe("PELAT_DASAR", "L1", None, 0.12) == "Pelat Lantai Dasar L1 (t = 12 cm)"
 
@@ -229,7 +229,7 @@ def test_kebutuhan_besi_per_diameter(proyek_ac20):
     assert sum(r["berat"] for r in rekap) == pytest.approx(total)
     for r in rekap:
         assert r["panjang"] == pytest.approx(r["berat"] / berat_per_m(r["diameter"]))
-        assert r["batang"] == math.ceil(r["panjang"] / 12 - 1e-9)
+        assert r["batang"] == math.ceil(r["panjang"] * 1.05 / 12 - 1e-9)  # jumlah beli: + sisa potong
         assert r["jenis"] == ("Ulir (BjTS)" if r["diameter"] >= 12 else "Polos (BjTP)")
 
 

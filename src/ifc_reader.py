@@ -1154,8 +1154,11 @@ def ekstrak_elemen(model, progress=None, jenis_manual: dict | None = None):
                 info_lain["tanpa_geometri"] = True
             if p.jenis_manual.get(entity.GlobalId):
                 info_lain = elemen_lain.ganti_jenis(info_lain, p.jenis_manual[entity.GlobalId])
-        elif kelas in (ElementType.COLUMN, ElementType.BEAM, ElementType.SLAB, ElementType.ROOF, ElementType.STAIR):
-            try:  # bahan untuk elemen yang bukan beton bertulang (baja per kg / kayu per m³)
+        elif kelas in (ElementType.COLUMN, ElementType.BEAM, ElementType.SLAB, ElementType.ROOF, ElementType.STAIR,
+                       ElementType.WALL, ElementType.FLOOR):
+            # bahan elemen yang bukan beton bertulang (baja per kg / kayu per m³); dinding & penutup lantai: pilihan
+            # bahan dari material IFC (Q7, material_model.py)
+            try:
                 bahan = [m.Name for m in element_util.get_materials(entity) or [] if getattr(m, "Name", None)]
             except Exception:
                 bahan = []

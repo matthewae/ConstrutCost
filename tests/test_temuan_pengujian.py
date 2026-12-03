@@ -22,7 +22,7 @@ def test_tulangan_sumuran_model_masuk_pembesian_fondasi():
     items = _besi_model_saja(e, PARAMETER_DEFAULT)
     kode = {round(i.diameter): i.kode for i in items}
     assert kode == {8: "BSI.FONDASI.P", 16: "BSI.FONDASI.U"}
-    assert sum(i.berat for i in items) == pytest.approx((23.67 + 9.87) * 1.05)
+    assert sum(i.berat for i in items) == pytest.approx(23.67 + 9.87)  # Q1: berat bersih
 
 
 # ---------------------------------------------------------------- KF-14: berkas rusak di tengah

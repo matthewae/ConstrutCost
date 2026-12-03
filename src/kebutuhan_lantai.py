@@ -21,7 +21,16 @@ import re
 from bahan_berulang import jumlah_pakai, pakai_komponen
 from database.material import kode_dasar
 from rab_rinci import TANPA_LANTAI, daftar_lantai, rekap_per_lantai, susun_rinci, urutan_kategori
-from rules.penulangan import NAMA_KELOMPOK, PANJANG_BATANG, URUTAN, berat_per_m, jenis_baja, label_d, label_tipe
+from rules.penulangan import (
+    NAMA_KELOMPOK,
+    PANJANG_BATANG,
+    SISA_POTONG_BELI,
+    URUTAN,
+    berat_per_m,
+    jenis_baja,
+    label_d,
+    label_tipe,
+)
 from setara import (  # noqa: F401 (BERAT_ZAK_*, rumus_zak, teks_kemasan dipakai halaman & export)
     BERAT_ZAK_MORTAR,
     BERAT_ZAK_SEMEN,
@@ -170,7 +179,7 @@ def besi_per_diameter(baris: list) -> tuple:
             "berat_per_m": wm,
             "panjang": panjang,
             "berat": berat,
-            "batang": math.ceil(panjang / PANJANG_BATANG - 1e-9),
+            "batang": math.ceil(panjang * SISA_POTONG_BELI / PANJANG_BATANG - 1e-9),
         })
     return hasil, rasio
 

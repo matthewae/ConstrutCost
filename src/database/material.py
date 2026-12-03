@@ -286,6 +286,12 @@ _DAFTAR = [
         Opsi("air", "Cat berbasis air (water-based), 2 lapis", "3.8.23.1", "Pengecatan Eksterior Cat Berbasis Air, 2 Lapis"),
         Opsi("mineral", "Breathable mineral paint, 2 lapis", "3.8.23.11", "Pengecatan Eksterior Breathable Mineral Paint, 2 Lapis"),
     ), "interior"),
+    Slot("CAT.PLAFON", "Cat plafon", "Cat", (
+        Opsi("interior", "Cat plafon interior (1 cat dasar + 2 cat penutup)", "3.8.20.1",
+             "Pengecatan Plafon Interior (1 Lapis Cat Dasar, 2 Lapis Cat Penutup)"),
+        Opsi("eksterior", "Cat plafon eksterior / teras (1 cat dasar + 2 cat penutup)", "3.8.20.2",
+             "Pengecatan Plafon Eksterior (1 Lapis Cat Dasar, 2 Lapis Cat Penutup)"),
+    ), "interior"),
     # ---------------- Pintu & jendela ----------------
     Slot("PTU.DAUN", "Daun pintu", "Pintu & jendela", (
         Opsi("panel", "Panel kayu kelas I/II", "3.11.1.11", "Daun Pintu Panel Kayu Kelas I/II"),

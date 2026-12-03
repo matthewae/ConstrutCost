@@ -51,10 +51,16 @@ class ParameterEstimasi:
     cakar_tebal_pipa: float = 0.08  # m, tebal dinding pipa
     cakar_panjang_pipa: float = 2.00  # m
     cakar_jarak_pipa: float = 2.50  # m, jarak antarpipa maksimum
-    cakar_pakai_sloof: int = 0  # 1 = sloof tetap dihitung di atas pelat cakar ayam
+    # Q8: 2 = otomatis (sloof tetap dihitung untuk bangunan ≥ 2 lantai), 1 = selalu, 0 = digantikan pelat cakar ayam
+    cakar_pakai_sloof: int = 2
 
     # --- Pekerjaan tanah (KF-4): galian, urugan pasir, lantai kerja, urugan kembali ---
-    ruang_kerja_galian: float = 0.10  # m, kelonggaran galian tiap sisi fondasi
+    # Q3: ruang kerja = kelonggaran tiap sisi untuk pekerja dan bekisting. Footplate/poer perlu ruang pasang
+    # bekisting (0,30 m); fondasi batu kali tanpa bekisting cukup 0,15 m. Talud: m horizontal per 1 m kedalaman
+    # (0 = dinding galian tegak; 0,5 = talud 1 : 0,5 untuk tanah lepas / galian > 1,5 m).
+    ruang_kerja_galian: float = 0.30  # m, footplate / poer tiap sisi
+    ruang_kerja_galian_menerus: float = 0.15  # m, fondasi batu kali / menerus tiap sisi
+    kemiringan_galian: float = 0.0  # m horizontal per m kedalaman (talud)
     tebal_pasir_fondasi: float = 0.05  # m, urugan pasir bawah fondasi batu kali
     tebal_pasir_sloof: float = 0.05  # m, urugan pasir bawah sloof
     tebal_pasir_lantai: float = 0.05  # m, urugan pasir bawah lantai dasar
@@ -75,6 +81,8 @@ class ParameterEstimasi:
     # --- Dinding ---
     jumlah_sisi_plester: int = 2  # plester dan acian dua sisi
     jumlah_sisi_cat: int = 2  # cat dasar dua sisi (Rumus 2.17 - 2.19)
+    cat_plafon: int = 1  # Q4: 1 = plafon dicat (gypsum, GRC, kayu lapis), 0 = tidak (spandrel, akustik, lambrisering)
+    material_dari_model: int = 1  # Q7: 1 = bahan dinding / lantai dibaca dari nama/material IFC (material_model.py)
 
     # --- Atap ---
     # Pelat atap dengan kemiringan di bawah batas ini dianggap dak beton datar,

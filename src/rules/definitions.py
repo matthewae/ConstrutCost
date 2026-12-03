@@ -625,6 +625,10 @@ def _sumber_plafon(nilai):
     return lambda e, k, p: k.sumber_plafon_untuk(e) == nilai and not ruang_nonlantai(e)
 
 
+def _cat_plafon(e, k, p):
+    return bool(getattr(p, "cat_plafon", 1))
+
+
 def _pelat_melayang(e, k, p):
     # pelat di atas tanah (BASESLAB / lantai dasar) tidak memerlukan bekisting bawah
     return (e.get("predefined_type") or "") != "BASESLAB" and not e.get("di_lantai_dasar", False)
@@ -802,8 +806,9 @@ RULES = [
     # ===== Plafon (Rumus 2.16): sumber dipilih preprocessor =====
     *[
         Rule(kode, kelas, _luas(ket), ("luas",),
-             syarat=_dan(_sumber_plafon(sumber), _bidang_lantai) if kelas == T.SLAB else _sumber_plafon(sumber))
-        for kode in ("PLF.RANGKA", "PLF.GYPSUM")
+             syarat=_dan(_sumber_plafon(sumber), *((_bidang_lantai,) if kelas == T.SLAB else ()),
+                         *((_cat_plafon,) if kode == "CAT.PLAFON" else ())))
+        for kode in ("PLF.RANGKA", "PLF.GYPSUM", "CAT.PLAFON")
         for kelas, sumber, ket in (
             (T.CEILING, "covering", "luas plafon dari model"),
             (T.SPACE, "ruang", "luas plafon = luas lantai ruang"),

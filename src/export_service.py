@@ -401,7 +401,7 @@ CATATAN = [
     "Volume dihitung otomatis dari model IFC (quantity take-off) dan dapat diedit manual pada aplikasi.",
     f"Harga satuan = analisa harga satuan (bahan + upah + alat) ditambah Biaya Umum & Keuntungan {BUK_RATE:.0%}.",
     "Pembesian per diameter dari tulangan yang dimodelkan (IfcReinforcingBar) bila ada, selain itu dari tipe "
-    "penulangan: W = Σ(π d²/4 × 7850 × L_eff × n) × 1,05.",
+    "penulangan: W = Σ(π d²/4 × 7850 × L_eff × n), berat bersih; sisa potong 2–5% ada di koefisien baja HSPK.",
     f"PPN {PPN_RATE:.0%} dihitung dari jumlah biaya langsung dan biaya tidak langsung.",
 ]
 
@@ -695,7 +695,7 @@ def export_excel(path, data: dict, meta: dict, opsi: OpsiExport | None = None) -
                 r += 1
             return r + 1
 
-        r = matriks(r, "1. BESI TULANGAN PER DIAMETER (kg, Rumus 2.33 termasuk sisa potongan 5%)",
+        r = matriks(r, "1. BESI TULANGAN PER DIAMETER (kg, Rumus 2.33, berat bersih terpasang)",
                     matriks_lantai(rincian, "besi"))
         mutu = {}
         for j, x in enumerate(rincian):

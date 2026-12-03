@@ -148,7 +148,7 @@ def test_ubah_dimensi_pelat_menghitung_ulang_qto(proyek_ac20):
     nx, ny = math.floor(7.96 / 0.15) + 1, math.floor(9.96 / 0.15) + 1
     panjang = (nx * (9.96 + 0.24) + ny * (7.96 + 0.24)) * 1.5
     besi = h["BSI.PELAT.P"]
-    assert besi["volume_pekerjaan"] == pytest.approx(panjang * math.pi * 10**2 / 4 * 7850e-6 * 1.05)
+    assert besi["volume_pekerjaan"] == pytest.approx(panjang * math.pi * 10**2 / 4 * 7850e-6)
     assert besi["uraian"] == "Tulangan Ø10-150 dua arah, bawah penuh + atas tumpuan"
     assert besi["diameter"] == 10
     assert h["BSK.PELAT"]["volume_pekerjaan"] == pytest.approx(80.0)

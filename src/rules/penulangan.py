@@ -9,7 +9,11 @@ diameter:
 
     W_m     = π d² / 4 × 7850 × 10⁻⁶                       (Rumus 2.30 - 2.31, kg/m')
     L_eff   = L_batang + ΔL_kait (+ lewatan bila > 12 m)    (Rumus 2.32)
-    W_total = Σ (W_m × L_eff × n) × 1,05                    (Rumus 2.33, 5% sisa potongan)
+    W_total = Σ (W_m × L_eff × n)                           (Rumus 2.33, berat bersih terpasang)
+
+Sisa potongan TIDAK dikalikan di sini: analisa HSPK "1 kg penulangan" sudah memuat baja 1,02 kg (pelat,
+fondasi telapak) atau 1,05 kg (kolom, balok, sloof) per kg terpasang, sehingga sisa terhitung tepat sekali
+di harga satuan dan di Kebutuhan Bahan (temuan Q1: dulu 1,05 di QTO ikut dikalikan koefisien HSPK).
 
 Konvensi: diameter < 12 mm dianggap baja polos BjTP (simbol Ø), ≥ 12 mm baja ulir/sirip BjTS
 (simbol D). Harga satuan mengikuti item HSPK yang sesuai (lihat database/seed_data.py).
@@ -61,7 +65,8 @@ NAMA_LAPIS = {
 
 DIAMETER_STANDAR = (6, 8, 10, 12, 13, 16, 19, 22, 25)  # mm
 DENSITAS_BAJA = 7850  # kg/m³, SNI 07-2052-2002
-FAKTOR_SISA = 1.05  # Rumus 2.33
+FAKTOR_SISA = 1.0  # Rumus 2.33: berat bersih; sisa potong ada di koefisien baja HSPK (1,02 / 1,05)
+SISA_POTONG_BELI = 1.05  # hanya untuk jumlah batang 12 m yang dibeli (tidak memengaruhi biaya)
 BATAS_ULIR = 12  # mm
 PANJANG_BATANG = 12.0  # m, panjang batang di pasaran
 KAIT_UTAMA = 12  # × d, kait standar 90° (SNI 2847:2019 ps. 25.3.1)
@@ -279,7 +284,7 @@ def validasi(p: Penulangan) -> None:
 @dataclass
 class ItemBesi:
     kode: str  # kode pekerjaan, mis. BSI.KOLOM.U
-    berat: float  # kg, sudah termasuk sisa 5%
+    berat: float  # kg, berat bersih terpasang (sisa potong di koefisien HSPK)
     rumus: str
     uraian: str  # mis. "Tulangan utama 6 D13"
     diameter: float  # mm
@@ -310,7 +315,7 @@ def _linier(kelompok, b, h, L, p: Penulangan, sambung_bawah: bool = False, sambu
     out.append(ItemBesi(
         kode_pekerjaan(kelompok, d), berat,
         f"{_rumus_wm(d)}; L_eff = L + {teks_kait}{tambah} = {_n(L)} + {_n(kait + lewatan)} = {_n(leff)} m; "
-        f"W = n × L_eff × W_m × 1,05 = {p.n_utama} × {_n(leff)} × {_n(wm)} × 1,05 = {_n(berat, 2)} kg",
+        f"W = n × L_eff × W_m = {p.n_utama} × {_n(leff)} × {_n(wm)} = {_n(berat, 2)} kg",
         f"Tulangan utama {p.n_utama} {label_d(d)}", d,
     ))
     # sengkang: sengkang di sambungan dipasang sekali (dihitung pada segmen bawah)
@@ -326,7 +331,7 @@ def _linier(kelompok, b, h, L, p: Penulangan, sambung_bawah: bool = False, sambu
         kode_pekerjaan(kelompok, ds), berat,
         f"{_rumus_wm(ds)}; n = {rumus_n} = {_n(L)} / {_n(s, 2)}{'' if sambung_bawah else ' + 1'} = {jumlah} buah; "
         f"panjang 1 sengkang = 2(b - 2c) + 2(h - 2c) + kait = 2 × {_n(bi)} + 2 × {_n(hi)} + {_n(kait_s)} "
-        f"= {_n(panjang)} m; W = {jumlah} × {_n(panjang)} × {_n(wm)} × 1,05 = {_n(berat, 2)} kg",
+        f"= {_n(panjang)} m; W = {jumlah} × {_n(panjang)} × {_n(wm)} = {_n(berat, 2)} kg",
         f"Sengkang {label_d(ds)}-{s * 1000:.0f}", ds,
     ))
     return out
@@ -365,7 +370,7 @@ def _bidang(kelompok, e, h, p: Penulangan) -> list:
     berat = panjang * wm * FAKTOR_SISA
     return [ItemBesi(
         kode_pekerjaan(kelompok, d), berat,
-        f"{_rumus_wm(d)}; panjang total {uraian_l}; W = {_n(panjang)} × {_n(wm)} × 1,05 = {_n(berat, 2)} kg",
+        f"{_rumus_wm(d)}; panjang total {uraian_l}; W = {_n(panjang)} × {_n(wm)} = {_n(berat, 2)} kg",
         f"Tulangan {label_d(d)}-{s * 1000:.0f} dua arah, {NAMA_LAPIS[p.lapis]}", d,
     )]
 
@@ -373,7 +378,7 @@ def _bidang(kelompok, e, h, p: Penulangan) -> list:
 def dari_model(e: dict, kode_tetap: str | None = None, batas_kemiringan_dak: float = 5.0,
                kelompok: str | None = None) -> list:
     """Tulangan yang dimodelkan (IfcReinforcingBar, e["besi_model"]): satu ItemBesi per diameter.
-    Berat model × 1,05 sisa potongan, sama dengan Rumus 2.33. Kode pekerjaan mengikuti kelompok elemen
+    Berat bersih model, sama dengan Rumus 2.33 (sisa potong di koefisien HSPK). Kode pekerjaan mengikuti kelompok elemen
     (polos/ulir), `kelompok` untuk elemen tanpa tipe penulangan yang tetap punya pekerjaan pembesian (mis. stek
     sumuran masif: FONDASI), atau `kode_tetap` untuk elemen tanpa kelompok penulangan (mis. tangga)."""
     data = e.get("besi_model") or {}
@@ -389,7 +394,7 @@ def dari_model(e: dict, kode_tetap: str | None = None, batas_kemiringan_dak: flo
         out.append(ItemBesi(
             kode, berat,
             f"Tulangan dari model IFC: {v['n']} batang {label_d(d)}, panjang total {_n(v['panjang'], 2)} m; "
-            f"W = {_n(v['panjang'], 2)} × {_n(berat_per_m(d))} × 1,05 = {_n(berat, 2)} kg",
+            f"W = {_n(v['panjang'], 2)} × {_n(berat_per_m(d))} = {_n(berat, 2)} kg",
             f"Tulangan model {v['n']} btg {label_d(d)}", d,
         ))
     return out

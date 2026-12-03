@@ -119,8 +119,8 @@ def test_gedung_3_lantai_fondasi_tetap_satu_per_titik_dan_besi_menerus():
     d, wm = 0.013, berat_per_m(13)
     lt2 = next(e for e in elemen if e["global_id"] == "A1-L2")
     lt3 = next(e for e in elemen if e["global_id"] == "A1-L3")
-    assert hitung(lt2, p)[0].berat == pytest.approx(8 * (4.0 + LEWATAN * d) * wm * 1.05)  # tanpa kait
-    assert hitung(lt3, p)[0].berat == pytest.approx(8 * (4.0 + KAIT_UTAMA * d + LEWATAN * d) * wm * 1.05)
+    assert hitung(lt2, p)[0].berat == pytest.approx(8 * (4.0 + LEWATAN * d) * wm)  # tanpa kait
+    assert hitung(lt3, p)[0].berat == pytest.approx(8 * (4.0 + KAIT_UTAMA * d + LEWATAN * d) * wm)
 
 
 def test_kolom_tertanam_di_pedestal_digabung_dan_tumpangnya_dilaporkan():
@@ -210,9 +210,9 @@ def test_tulangan_menerus_di_sambungan_pedestal_dan_kolom():
     wm = berat_per_m(13)
     utama = {nama: hitung(e, p)[0].berat for nama, e in (("tunggal", tunggal), ("pedestal", pedestal), ("kolom", kolom))}
     d = 0.013
-    assert utama["tunggal"] == pytest.approx(8 * (3.0 + 2 * KAIT_UTAMA * d) * wm * 1.05)
-    assert utama["pedestal"] == pytest.approx(8 * (1.0 + KAIT_UTAMA * d) * wm * 1.05)  # kait hanya di ujung bawah
-    assert utama["kolom"] == pytest.approx(8 * (3.0 + KAIT_UTAMA * d + LEWATAN * d) * wm * 1.05)  # + lewatan 40d
+    assert utama["tunggal"] == pytest.approx(8 * (3.0 + 2 * KAIT_UTAMA * d) * wm)
+    assert utama["pedestal"] == pytest.approx(8 * (1.0 + KAIT_UTAMA * d) * wm)  # kait hanya di ujung bawah
+    assert utama["kolom"] == pytest.approx(8 * (3.0 + KAIT_UTAMA * d + LEWATAN * d) * wm)  # + lewatan 40d
     assert "sambungan dengan segmen kolom bawah" in hitung(kolom, p)[0].rumus
     sengkang = {nama: hitung(e, p)[1] for nama, e in (("pedestal", pedestal), ("kolom", kolom))}
     assert "= 7 buah" in sengkang["pedestal"].rumus and "= 20 buah" in sengkang["kolom"].rumus  # 6+1, 20 (tanpa +1)

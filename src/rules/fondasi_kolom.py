@@ -108,12 +108,14 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
         return {"jenis": jenis, "teks": teks, "footplate_baru": baru, **ganti}
 
     # ---- cakar ayam (Sedijatmo)
+    # Q8: sloof (balok pengikat antarkolom) tetap dihitung untuk bangunan bertingkat kecuali pengguna memilih lain
+    pakai_sloof = p.cakar_pakai_sloof == 1 or (p.cakar_pakai_sloof == 2 and jumlah_lantai >= 2)
     for e in elemen:
         kelas, pre = e["kelas"], e.get("predefined_type") or ""
         if kelas == "PILE" or (kelas == "FOOTING" and pre != "FOOTING_BEAM"):
             _ganti(e, SEMUA, "fondasi diganti cakar ayam (pilihan jenis fondasi)")
             ganti["fondasi"] += 1
-        elif not p.cakar_pakai_sloof and (
+        elif not pakai_sloof and (
                 (kelas == "FOOTING" and pre == "FOOTING_BEAM") or (kelas == "BEAM" and e.get("balok_sloof"))):
             _ganti(e, SEMUA, "sloof digantikan pelat cakar ayam")
             ganti["sloof"] += 1
@@ -121,10 +123,10 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
             _ganti(e, SEMUA, "pedestal tidak diperlukan: kolom berdiri di atas pelat cakar ayam")
             ganti["pedestal"] += 1
         elif kelas == "EARTHWORK" and (pekerjaan_tanah(e) in _TANAH_FONDASI or (
-                not p.cakar_pakai_sloof and pekerjaan_tanah(e) == "TNH.PASIR.SLOOF")):
+                not pakai_sloof and pekerjaan_tanah(e) == "TNH.PASIR.SLOOF")):
             _ganti(e, SEMUA, "pekerjaan tanah fondasi diganti cakar ayam")
             ganti["tanah"] += 1
-    if not p.cakar_pakai_sloof:
+    if not pakai_sloof:
         for e in elemen:
             if e["kelas"] == "WALL":
                 e["sloof_turunan"] = None
@@ -159,7 +161,8 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
     for e in kolom:
         e["fondasi_pilihan"] = "cakar"
     s = p.cakar_jarak_pipa
-    n_pipa = max(len(kolom), math.ceil(luas / (s * s) - 1e-9)) if luas else len(kolom)
+    n_grid, uraian_grid = _pipa_grid(sumber, luas, s)
+    n_pipa = max(len(kolom), n_grid)
     tambah = n_pipa - len(kolom)
     luas_sumber = sum(e["luas_cakar"] for e in sumber)
     if tambah > 0 and luas_sumber > 0:
@@ -171,7 +174,10 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
             e["pipa_cakar"] += 1
     teks = (f"Jenis fondasi kolom: cakar ayam (sistem Sedijatmo). Pelat t = {_n(p.cakar_tebal_pelat, 2)} m seluas "
             f"{_n(luas, 2)} m², {n_pipa} pipa Ø{_n(p.cakar_diameter_pipa, 2)} m × {_n(p.cakar_panjang_pipa, 2)} m "
-            f"({len(kolom)} di bawah kolom, jarak maks. {_n(s, 2)} m). Tidak dihitung: {ganti['fondasi']} fondasi model, "
+            f"({len(kolom)} di bawah kolom; {uraian_grid}). Sloof: "
+            + ("tetap dihitung" + (" (bangunan ≥ 2 lantai)" if p.cakar_pakai_sloof == 2 else "") if pakai_sloof
+               else "digantikan pelat cakar ayam")
+            + f". Tidak dihitung: {ganti['fondasi']} fondasi model, "
             f"{ganti['pedestal']} pedestal, {ganti['sloof']} sloof, {ganti['tanah']} pekerjaan tanah fondasi, "
             f"{ganti['pelat']} pelat beton lantai dasar.")
     if not luas:
@@ -180,6 +186,22 @@ def siapkan(elemen: list, p, jumlah_lantai: int) -> dict:
         teks += (" Relasi pedestal & selubung bangunan belum tersedia untuk proyek ini: lakukan Hitung Ulang dari IFC "
                  "agar pedestal dan perkerasan luar dikenali.")
     return {"jenis": jenis, "teks": teks, "luas": luas, "n_pipa": n_pipa, **ganti}
+
+
+def _pipa_grid(sumber: list, luas: float, s: float) -> tuple:
+    """Q8: (jumlah titik pipa, uraian) dari grid berjarak ≤ s yang mencakup tepi bidang:
+    (⌈a/s⌉ + 1) × (⌈b/s⌉ + 1). Satu bidang persegi panjang memakai panjang × lebarnya; selain itu bujur sangkar
+    setara √A. Titik di bawah kolom termasuk dalam grid (kolom berdiri di garis grid)."""
+    if not luas:
+        return 0, "luas lantai dasar tidak terbaca"
+    a = b = math.sqrt(luas)
+    asal = f"bujur sangkar setara √{_n(luas, 2)} = {_n(a, 2)} m"
+    if len(sumber) == 1 and sumber[0].get("panjang") and sumber[0].get("lebar"):
+        pa, pb = sumber[0]["panjang"], sumber[0]["lebar"]
+        if 0.8 * luas <= pa * pb <= 1.25 * luas:  # bidang (hampir) persegi panjang
+            a, b, asal = pa, pb, f"bidang {_n(pa, 2)} × {_n(pb, 2)} m"
+    nx, ny = math.ceil(a / s - 1e-9) + 1, math.ceil(b / s - 1e-9) + 1
+    return nx * ny, f"grid jarak ≤ {_n(s, 2)} m: ({nx} × {ny}) titik, {asal}"
 
 
 # ---------------------------------------------------------------- item turunan
@@ -215,7 +237,7 @@ def _pipa(n: int, p, uraian: str) -> list:
         penulangan.ItemBesi(
             penulangan.kode_pekerjaan("CAKAR", d), berat,
             f"W_m Ø{d:g} = {_n(wm)} kg/m'; vertikal {n_v} × (L + t) = {n_v} × {_n(p_v, 2)} m, cincin {n_c} × "
-            f"(π Dm + 40d) = {n_c} × {_n(p_c)} m; W = {n} × ({_n(n_v * p_v)} + {_n(n_c * p_c)}) × {_n(wm)} × 1,05 "
+            f"(π Dm + 40d) = {n_c} × {_n(p_c)} m; W = {n} × ({_n(n_v * p_v)} + {_n(n_c * p_c)}) × {_n(wm)} "
             f"= {_n(berat, 2)} kg", f"Tulangan pipa cakar Ø{d:g}-{jarak * 1000:.0f}", d),
         ItemHasil(tanah.kode_galian(t + L), galian, f"V = n × π/4 × D² × L = {n} × π/4 × {_n(D, 2)}² × {_n(L, 2)} "
                                                      f"= {_n(galian)} m³ (lubang pipa cakar)"),
@@ -271,8 +293,8 @@ def item_pelat(e: dict, p) -> list:
         ItemHasil("BTN.CAKAR.PELAT", V, f"V = A × t = {_n(A)} × {_n(t, 2)} = {_n(V)} m³ (pelat cakar ayam, {asal})"),
         penulangan.ItemBesi(
             penulangan.kode_pekerjaan("CAKAR", d), berat,
-            f"W_m Ø{d:g} = {_n(wm)} kg/m'; W = lapis × 2 arah × A / s × W_m × 1,05 = {lapis} × 2 × {_n(A)} / "
-            f"{_n(s, 2)} × {_n(wm)} × 1,05 = {_n(berat, 2)} kg",
+            f"W_m Ø{d:g} = {_n(wm)} kg/m'; W = lapis × 2 arah × A / s × W_m = {lapis} × 2 × {_n(A)} / "
+            f"{_n(s, 2)} × {_n(wm)} = {_n(berat, 2)} kg",
             f"Tulangan pelat cakar Ø{d:g}-{s * 1000:.0f} dua arah, {lapis} lapis", d),
         ItemHasil(tanah.kode_galian(t), V, f"V = A × t = {_n(A)} × {_n(t, 2)} = {_n(V)} m³ (galian pelat cakar ayam)"),
     ]

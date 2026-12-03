@@ -32,8 +32,8 @@ def test_kode_galian_menurut_kedalaman():
 def test_fondasi_batu_kali_turunan_dinding():
     dinding = _el("WALL", panjang=10.0, luas=28.0, di_lantai_dasar=True)
     h = _hasil(dinding, KONTEKS_TANPA_FONDASI)
-    B, H, rk, tp = P.batu_kali_lebar_bawah, P.batu_kali_tinggi, P.ruang_kerja_galian, P.tebal_pasir_fondasi
-    galian = (B + 2 * rk) * (H + tp) * 10.0  # 0,9 × 0,85 × 10 = 7,65 m³
+    B, H, rk, tp = P.batu_kali_lebar_bawah, P.batu_kali_tinggi, P.ruang_kerja_galian_menerus, P.tebal_pasir_fondasi
+    galian = (B + 2 * rk) * (H + tp) * 10.0  # (0,7 + 0,3) × 0,85 × 10 = 8,5 m³ (ruang kerja 0,15 m tiap sisi)
     pasir = B * tp * 10.0
     batu_kali = (P.batu_kali_lebar_atas + B) / 2 * H * 10.0
     assert h["TNH.GALIAN.1"].volume == pytest.approx(galian)
@@ -48,7 +48,7 @@ def test_footplate_galian_lantai_kerja_urugan():
     fp = _el("FOOTING", predefined_type="PAD_FOOTING", panjang=1.2, lebar=1.2, tebal=0.25, volume=0.36, keliling=4.8)
     h = _hasil(fp)
     dalam = P.kedalaman_fondasi_telapak + P.tebal_lantai_kerja  # 1,05 m -> galian > 1 s.d. 2 m
-    galian = (1.2 + 0.2) ** 2 * dalam
+    galian = (1.2 + 2 * P.ruang_kerja_galian) ** 2 * dalam  # ruang pasang bekisting 0,30 m tiap sisi
     lk = 1.2 * 1.2 * P.tebal_lantai_kerja
     assert h["TNH.GALIAN.2"].volume == pytest.approx(galian)
     assert h["LTK.FONDASI"].volume == pytest.approx(lk)
@@ -128,3 +128,22 @@ def test_ac20_punya_bab_pekerjaan_tanah(db_sementara):
     assert {"TNH.GALIAN.1", "TNH.PASIR.FONDASI", "TNH.URUG.KEMBALI", "TNH.PASIR.LANTAI"} <= tanah
     pasir_lantai = sum(x["volume_pekerjaan"] for x in rows if x["kode_ahsp"] == "TNH.PASIR.LANTAI")
     assert pasir_lantai == pytest.approx(120.0 * P.tebal_pasir_lantai)  # Bodenplatte 120 m²
+
+
+def test_talud_galian_prismoida():
+    """Q3: galian bertalud memakai rumus prismoida; menerus memakai penampang trapesium."""
+    from dataclasses import replace
+
+    from rules.tanah import fondasi_menerus, footplate
+
+    p = replace(P, kemiringan_galian=0.5)
+    D = P.kedalaman_fondasi_telapak + P.tebal_lantai_kerja
+    a = 1.2 + 2 * P.ruang_kerja_galian
+    w = 0.5 * D
+    harap = D / 6 * (a * a + 4 * (a + w) ** 2 + (a + 2 * w) ** 2)
+    g = [i for i in footplate(1.2, 1.2, 0.25, 0.36, p) if i.kode.startswith("TNH.GALIAN")][0]
+    assert g.nilai == pytest.approx(harap) and "talud 0,50 : 1" in g.rumus
+    assert g.nilai > a * a * D
+    B, H, tp, rk = 0.7, 0.8, P.tebal_pasir_fondasi, P.ruang_kerja_galian_menerus
+    gm = [i for i in fondasi_menerus(B, H, 10.0, 4.0, p) if i.kode.startswith("TNH.GALIAN")][0]
+    assert gm.nilai == pytest.approx((B + 2 * rk + 0.5 * (H + tp)) * (H + tp) * 10.0)

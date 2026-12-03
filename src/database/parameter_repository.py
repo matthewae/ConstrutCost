@@ -30,7 +30,7 @@ PARAMETER_EDIT = {
         ("cakar_tebal_pipa", "Cakar ayam: tebal dinding pipa", "m", 0.06, 0.15, 2),
         ("cakar_panjang_pipa", "Cakar ayam: panjang pipa", "m", 1.0, 3.5, 2),
         ("cakar_jarak_pipa", "Cakar ayam: jarak antarpipa maksimum", "m", 1.5, 4.0, 2),
-        ("cakar_pakai_sloof", "Cakar ayam: sloof tetap dihitung", "", 0, 1, 0),
+        ("cakar_pakai_sloof", "Cakar ayam: sloof tetap dihitung", "", 0, 2, 0),
     ],
     "Fondasi batu kali (turunan dinding lantai dasar)": [
         ("batu_kali_lebar_atas", "Lebar atas", "m", 0.15, 1.5, 2),
@@ -53,7 +53,9 @@ PARAMETER_EDIT = {
         ("poer_tebal", "Tebal poer", "m", 0.15, 1.0, 2),
     ],
     "Pekerjaan tanah": [
-        ("ruang_kerja_galian", "Ruang kerja galian tiap sisi", "m", 0.0, 0.5, 2),
+        ("ruang_kerja_galian", "Ruang kerja galian footplate / poer tiap sisi", "m", 0.0, 1.0, 2),
+        ("ruang_kerja_galian_menerus", "Ruang kerja galian fondasi batu kali tiap sisi", "m", 0.0, 0.5, 2),
+        ("kemiringan_galian", "Kemiringan talud galian (horizontal per 1 m dalam)", "m/m", 0.0, 1.5, 2),
         ("tebal_pasir_fondasi", "Pasir bawah fondasi", "m", 0.0, 0.3, 2),
         ("tebal_pasir_sloof", "Pasir bawah sloof", "m", 0.0, 0.3, 2),
         ("tebal_pasir_lantai", "Pasir bawah lantai", "m", 0.0, 0.3, 2),
@@ -77,6 +79,8 @@ PARAMETER_EDIT = {
     "Dinding, atap, dan pintu": [
         ("jumlah_sisi_plester", "Sisi plester & acian", "sisi", 1, 2, 0),
         ("jumlah_sisi_cat", "Sisi cat", "sisi", 1, 2, 0),
+        ("cat_plafon", "Plafon dicat", "", 0, 1, 0),
+        ("material_dari_model", "Bahan dinding & lantai dari nama model", "", 0, 1, 0),
         ("batas_kemiringan_dak", "Batas kemiringan dak datar", "°", 0, 15, 1),
         ("jumlah_engsel_pintu", "Engsel per daun pintu", "buah", 2, 4, 0),
         ("bekisting_balok_monolit", "Bekisting balok dikurangi tebal pelat", "", 0, 1, 0),
@@ -86,8 +90,12 @@ PARAMETER_EDIT = {
 PILIHAN = {
     "fondasi_menerus_jenis": JENIS_MENERUS,
     "fondasi_kolom_jenis": JENIS_FONDASI_KOLOM,
-    "cakar_pakai_sloof": {0: "Tidak (pelat cakar ayam menggantikan sloof)", 1: "Ya"},
+    "cakar_pakai_sloof": {2: "Otomatis (ya bila bangunan ≥ 2 lantai)", 1: "Ya",
+                          0: "Tidak (pelat cakar ayam menggantikan sloof)"},
     "bekisting_balok_monolit": {1: "Ya (b + 2(h − t))", 0: "Tidak (b + 2h)"},
+    "cat_plafon": {1: "Ya (gypsum, GRC, kayu lapis)", 0: "Tidak (spandrel, akustik, lambrisering)"},
+    "material_dari_model": {1: "Ya (mis. \"Bata ½ Batu\" → bata merah, \"Carport\" → keramik unpolished)",
+                            0: "Tidak (semua elemen memakai Pilihan Material proyek)"},
 }
 _SPEK = {k: (label, sat, lo, hi, d) for grup in PARAMETER_EDIT.values() for k, label, sat, lo, hi, d in grup}
 _TIPE = {f.name: f.type for f in fields(ParameterEstimasi)}

@@ -138,8 +138,8 @@ def test_pembesian_memakai_tulangan_model_bukan_asumsi():
     hasil, _ = terapkan_rules(pelat)
     besi = {h.kode: h for h in hasil if h.kode.startswith("BSI.")}
     assert set(besi) == {"BSI.PELAT.P", "BSI.PELAT.U"}
-    assert besi["BSI.PELAT.P"].volume == pytest.approx(24.66 * 1.05)
-    assert besi["BSI.PELAT.U"].volume == pytest.approx(20.84 * 1.05)
+    assert besi["BSI.PELAT.P"].volume == pytest.approx(24.66)
+    assert besi["BSI.PELAT.U"].volume == pytest.approx(20.84)
     assert "dari model IFC" in besi["BSI.PELAT.U"].rumus and besi["BSI.PELAT.U"].diameter == 13
     tanpa_model = {h.kode for h in terapkan_rules({**pelat, "besi_model": None})[0] if h.kode.startswith("BSI.")}
     assert tanpa_model  # tanpa tulangan model kembali ke tipe penulangan
@@ -147,7 +147,7 @@ def test_pembesian_memakai_tulangan_model_bukan_asumsi():
     tangga = _el("STAIR", nama="Anak Tangga 1A", panjang=2.7, lebar=1.0, tinggi=1.6, volume=0.65,
                  besi_model={"13": {"berat": 16.0, "panjang": 15.4, "n": 6}})
     h = {x.kode: x for x in terapkan_rules(tangga)[0]}
-    assert h["BSI.TANGGA"].volume == pytest.approx(16.0 * 1.05)
+    assert h["BSI.TANGGA"].volume == pytest.approx(16.0)
 
 
 # ---------------------------------------------------------------- rabat & bordes
@@ -257,7 +257,7 @@ def test_tulangan_model_tersimpan_dan_ikut_hitung_ulang(db_sementara, tmp_path):
             conn.close()
 
     eid, model, berat = besi_pelat2()
-    harap = (40.0 * berat_per_m(10) + 20.0 * berat_per_m(13)) * 1.05
+    harap = (40.0 * berat_per_m(10) + 20.0 * berat_per_m(13))
     assert model["10"]["n"] == 10 and berat == pytest.approx(harap)
     hitung_ulang_dari_elemen(pid)  # mis. setelah parameter aturan diubah
     assert besi_pelat2()[2] == pytest.approx(harap)

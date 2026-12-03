@@ -136,6 +136,8 @@ PEMETAAN = {
     # (lihat catatan _CAT_EKSTERIOR di database/material.py).
     "CAT.EKSTERIOR": ("Pengecatan Tembok Baru Eksterior (1 Lapis Cat Dasar, 2 Lapis Cat Penutup)", "Cat", "m2",
                       "3.8.10.1"),
+    # Q4: plafon gypsum/GRC/kayu lapis perlu dicat; luas = luas plafon (Parameter Aturan > Plafon dicat)
+    "CAT.PLAFON": ("Pengecatan Plafon Interior (1 Lapis Cat Dasar, 2 Lapis Cat Penutup)", "Cat", "m2", "3.8.20.1"),
 }
 
 # Catatan tambahan pada pekerjaan (ditampilkan di Harga Satuan) bila pemetaan menyimpang dari item HSPK

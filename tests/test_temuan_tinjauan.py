@@ -609,3 +609,81 @@ def test_database_lama_dicadangkan_sebelum_migrasi(tmp_path, monkeypatch):
         c.close()
     idb.init_db()  # sudah versi terbaru: tidak dicadangkan lagi
     assert len(list((tmp_path / "cadangan").glob("coststruct-sebelum-migrasi-*.db"))) == 1
+
+
+# ---------------------------------------------------------------- Q4 / Q7: cat plafon, bahan dari nama model
+
+
+def test_cat_plafon_mengikuti_luas_plafon_dan_bisa_dimatikan():
+    from dataclasses import replace
+
+    from rules.parameter import PARAMETER_DEFAULT
+
+    ruang = [_ruang("R1", 20.0), _ruang("R2", 15.5)]
+    total = _total(ruang)
+    assert total["CAT.PLAFON"] == pytest.approx(total["PLF.GYPSUM"]) == pytest.approx(35.5)
+    assert "CAT.PLAFON" not in _total(ruang, replace(PARAMETER_DEFAULT, cat_plafon=0))
+
+
+@pytest.mark.parametrize("nama, tebal, harap", [
+    ("Dinding Bata ½ Batu", 0.15, {"DND.BATA": "merah"}),
+    ("Dinding bata merah 1 batu", 0.25, {"DND.BATA": "merah1"}),
+    ("Hebel 7.5", 0.075, {"DND.BATA": "ringan7"}),
+    ("Wand Leichtbeton", 0.30, {"DND.BATA": "ringan20"}),
+    ("Partisi Batako", 0.10, {"DND.BATA": "batako"}),
+    ("Party Wall - CMU", 0.20, {"DND.BATA": "hb10"}),
+    ("Exterior - Brick on Block", 0.30, {"DND.BATA": "merah"}),
+    ("Bata ringan / batako", 0.10, {}),  # dua jenis disebut: ragu, tidak dipetakan
+    ("Basic Wall: Generic 200", 0.20, {}),
+])
+def test_bahan_dinding_dari_nama_model(nama, tebal, harap):
+    from material_model import tebak
+
+    assert tebak({**_dinding(nama=nama), "tebal": tebal}) == harap
+
+
+def test_bahan_dari_model_tidak_menimpa_pilihan_pengguna():
+    import json
+
+    from material_model import dari_model, ringkasan, terapkan
+
+    pengguna = _dinding(nama="Bata ½ Batu", material=json.dumps({"DND.BATA": "ringan10"}))
+    otomatis = _dinding(nama="Dinding Bata ½ Batu")
+    km = _ruang("KM/WC", 3.0)
+    carport = el(nama="Carport", kelas="FLOOR", ifc_type="IfcCovering", luas=18.0)
+    terapkan([pengguna, otomatis, km, carport])
+    assert json.loads(pengguna["material"]) == {"DND.BATA": "ringan10"} and not dari_model(pengguna["material"])
+    assert json.loads(otomatis["material"]) == {"DND.BATA": "merah", "_sumber": "model"}
+    assert json.loads(km["material"])["KRM.LANTAI"] == "k30u"
+    assert json.loads(carport["material"])["KRM.LANTAI"] == "k40u"
+    teks = ringkasan([pengguna, otomatis, km, carport])
+    assert any(t.startswith("1 dinding: bahan dari nama/material model → Bata merah ½ batu") for t in teks)
+    terapkan([pengguna, otomatis], aktif=False)  # dimatikan di Parameter Aturan: hanya pilihan otomatis dihapus
+    assert otomatis["material"] is None and json.loads(pengguna["material"]) == {"DND.BATA": "ringan10"}
+
+
+def test_bahan_dari_model_dipakai_saat_harga_disimpan(db_sementara):
+    """Duplex: dinding 'CMU' memakai conblock; 'Brick on Block' (material IFC bata + blok beton) ragu, tetap bawaan."""
+    import sqlite3
+
+    from conftest import DUPLEX
+    from database.proyek_repository import create_proyek
+    from estimasi_service import jalankan_estimasi
+
+    pid = create_proyek("Duplex", str(DUPLEX))
+    hasil = jalankan_estimasi(pid)
+    assert any("dinding: bahan dari nama/material model" in a for a in hasil["asumsi"])
+    conn = sqlite3.connect(db_sementara)
+    try:
+        nama = {r[0] for r in conn.execute(
+            "SELECT DISTINCT p.nama_pekerjaan FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
+            "JOIN elemen_proyek e ON e.id = h.elemen_id WHERE h.proyek_id = ? AND e.nama LIKE ? "
+            "AND p.kategori = 'Dinding'", (pid, "%CMU%"))}
+        assert any("Conblock" in n for n in nama), nama
+        ragu = {r[0] for r in conn.execute(
+            "SELECT DISTINCT p.nama_pekerjaan FROM hasil_estimasi h JOIN pekerjaan p ON p.id = h.pekerjaan_id "
+            "JOIN elemen_proyek e ON e.id = h.elemen_id WHERE h.proyek_id = ? AND e.nama LIKE ? "
+            "AND p.kode_ahsp LIKE 'DND.BATA%'", (pid, "%Brick on Block%"))}
+        assert ragu == {"Pasangan Dinding Bata Ringan 60x20x10 cm"}
+    finally:
+        conn.close()

@@ -383,6 +383,10 @@ def siapkan_konteks(elemen: list, parameter=None) -> Konteks:
                 "secara manual."
             )
 
+    from material_model import ringkasan as ringkasan_material
+
+    asumsi.extend(ringkasan_material(elemen))  # Q7: bahan dinding / lantai yang dibaca dari nama model
+
     return Konteks(
         ada_fondasi_model=ada_fondasi_model,
         elevasi_lantai_dasar=elev_dasar,

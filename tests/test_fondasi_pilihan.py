@@ -147,16 +147,35 @@ def test_pilihan_cakar_ayam_sedijatmo():
     assert "BTN.CAKAR.PELAT" not in per_el["CP"] and "BTN.PELAT" in per_el["CP"]
     luas = 50.0 + 10.0 * 0.15
     assert total["BTN.CAKAR.PELAT"] == pytest.approx(luas * 0.15)
-    n = max(3, math.ceil(luas / 2.5**2))  # 3 kolom, luas 51,5 m², jarak 2,5 m -> 9 pipa
+    n = (math.ceil(math.sqrt(luas) / 2.5) + 1) ** 2  # Q8: grid jarak ≤ 2,5 m termasuk tepi: (3 + 1)² = 16 pipa
     assert k.pilihan_fondasi["n_pipa"] == n
     D, tp, L = P.cakar_diameter_pipa, P.cakar_tebal_pipa, P.cakar_panjang_pipa
     assert total["BTN.CAKAR.PIPA"] == pytest.approx(n * math.pi / 4 * (D**2 - (D - 2 * tp) ** 2) * L)
     assert total["BSK.CAKAR.PELAT"] == pytest.approx(10.0 * 0.15)  # tepi pelat di dinding luar
     assert total["BSI.CAKAR.P"] > 0 and total["TNH.GALIAN.3"] > 0
     assert any("cakar ayam (sistem Sedijatmo)" in d for d in dilewati)
+    assert "grid jarak ≤ 2,50 m: (4 × 4) titik" in k.pilihan_fondasi["teks"]
     # sloof tetap dihitung bila dipilih
     total2, per_el2, _, _ = _total(_model(), replace(p, cakar_pakai_sloof=1))
     assert "BTN.SLOOF" in per_el2["S1"]
+
+
+def test_cakar_ayam_grid_pipa_bidang_persegi_panjang_dan_sloof_otomatis():
+    """Q8: jumlah pipa dari grid panjang × lebar bidang; sloof otomatis dihitung untuk bangunan ≥ 2 lantai."""
+    from rules.fondasi_kolom import _pipa_grid
+
+    assert _pipa_grid([{"panjang": 10.0, "lebar": 5.0}], 50.0, 2.5) == (5 * 3, "grid jarak ≤ 2,50 m: (5 × 3) titik, "
+                                                                          "bidang 10,00 × 5,00 m")
+    assert _pipa_grid([{"panjang": 10.0, "lebar": 10.0}], 50.0, 2.5)[0] == 16  # bukan persegi panjang: √A
+    assert _pipa_grid([], 0.0, 2.5)[0] == 0
+    p = replace(P, fondasi_kolom_jenis=FONDASI_CAKAR)
+    assert p.cakar_pakai_sloof == 2
+    dua_lantai = _model() + [_kolom("K-A3-L2", "K-A3-L2", lantai="02 Lantai 2", elevasi_lantai=3.5)]
+    _, per_el, _, k = _total(dua_lantai, p)
+    assert k.jumlah_lantai == 2
+    assert "BTN.SLOOF" in per_el["S1"] and "Sloof: tetap dihitung (bangunan ≥ 2 lantai)" in k.pilihan_fondasi["teks"]
+    _, per_el1, _, k1 = _total(_model(), p)
+    assert k1.jumlah_lantai == 1 and not per_el1["S1"]
 
 
 def test_pilihan_footplate_pada_model_tanpa_fondasi_menggantikan_sumuran_turunan():

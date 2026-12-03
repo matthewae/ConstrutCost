@@ -17,6 +17,7 @@ from database.parameter_repository import muat_parameter
 from database.penulangan_repository import pasang_tipe, rapikan_tipe
 from database.seed_data import seed_pekerjaan
 from ifc_reader import buka_dan_validasi, ekstrak_elemen
+from material_model import terapkan as terapkan_material_model
 from klasifikasi import ElementType
 from rules import proses_semua, siapkan_konteks, terapkan_rules
 from rules.definitions import RULES
@@ -159,6 +160,7 @@ def jalankan_estimasi(proyek_id: int, model=None, progress=None, parameter=None)
         }
         for el in elemen:
             el["material"] = material_lama.get(el["global_id"])
+        terapkan_material_model(elemen, bool(parameter.material_dari_model))  # Q7: bahan dari nama/material IFC
 
         # item tambahan dari katalog (tanpa elemen) tidak dihasilkan rule engine, jadi dipertahankan
         conn.execute("DELETE FROM hasil_estimasi WHERE proyek_id = ? AND COALESCE(item_tambahan, 0) = 0", (proyek_id,))
@@ -619,6 +621,11 @@ def hitung_ulang_dari_elemen(proyek_id: int, parameter=None) -> dict:
         manual = conn.execute(
             "SELECT COUNT(*) FROM hasil_estimasi WHERE proyek_id = ? AND diedit_manual = 1", (proyek_id,)
         ).fetchone()[0]
+        mat_lama = {e["id"]: e.get("material") for e in semua}
+        terapkan_material_model(semua, bool(parameter.material_dari_model))  # Q7: ikut parameter terbaru
+        for e in semua:
+            if e.get("material") != mat_lama[e["id"]]:
+                conn.execute("UPDATE elemen_proyek SET material = ? WHERE id = ?", (e["material"], e["id"]))
         siapkan_konteks(semua, parameter)
         pasang_tipe(conn, proyek_id, semua, parameter.batas_kemiringan_dak)
         konteks, keluaran, peringatan = proses_semua(semua, parameter)
