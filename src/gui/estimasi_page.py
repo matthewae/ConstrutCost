@@ -328,7 +328,7 @@ class EstimasiPage(QWidget):
         )
         self.btn_tulangan.clicked.connect(self._buka_penulangan)
         self.btn_biaya = tema.tombol(
-            "Biaya Pendukung & PPN", "secondary", None,
+            "Biaya Pendukung && PPN", "secondary", None,
             "SMKK, mobilisasi, perencanaan, pengawasan, perizinan, dan status PPN pelaksana (KF-13)",
         )
         self.btn_biaya.clicked.connect(self._buka_biaya)
@@ -363,7 +363,7 @@ class EstimasiPage(QWidget):
         menu.addAction("Ganti Bahan Proyek...", self._buka_material)
         menu.addAction("Tambah Pekerjaan dari Katalog HSPK...", self._buka_katalog)
         menu.addAction("Koreksi Jenis Elemen Lain...", self._buka_jenis)
-        menu.addAction("Biaya Pendukung & PPN...", self._buka_biaya)
+        menu.addAction("Biaya Pendukung && PPN...", self._buka_biaya)
         menu.addSection("Pengaturan lanjutan")
         menu.addAction("Tipe Penulangan...", self._buka_penulangan)
         menu.addAction("Parameter Aturan...", self._buka_parameter)

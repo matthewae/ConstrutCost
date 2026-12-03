@@ -1,5 +1,7 @@
 """K4: pemeriksaan kewajaran harga. Harga janggal hanya ditandai; data harga tidak pernah diubah."""
 
+import re
+
 import pytest
 
 
@@ -168,6 +170,12 @@ def test_halaman_harga_dan_estimasi_menandai_harga_janggal(db_sementara, qapp):
 
     est = EstimasiPage(pid, "AC20")
     assert not est.banner_kewajaran.isHidden() and "biaya langsung turun" in est.banner_kewajaran.teks.text()
+    # "&" pada label menu/tombol harus ditulis "&&": "& P" dibaca Qt sebagai mnemonic ("Biaya Pendukung _PPN...")
+    from PySide6.QtWidgets import QPushButton
+
+    label = [a.text() for a in est.btn_proyek.menu().actions() if not a.isSeparator()] + [b.text() for b in est.findChildren(QPushButton)]
+    assert "Biaya Pendukung && PPN..." in label
+    assert not [x for x in label if re.search(r"(?<!&)&(?!&)", x.replace("&&", ""))]
     dlg = KewajaranDialog(est._temuan_harga, est, proyek=True)
     assert dlg.tabel.columnCount() == 8 and dlg.tabel.rowCount() == len(est._temuan_harga)
 
