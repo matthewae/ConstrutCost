@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from biaya_elemen import peta_biaya, rincian
 from database.material import SLOT, kode_varian
 from database.preferensi_repository import get_pref, set_pref
+from dimensi3d import dimensi_bangunan, dimensi_elemen, meter
 from gui import tema
 from gui.galat import tanpa_terjemahan_python
 from klasifikasi import LABEL, ElementType
@@ -74,7 +75,7 @@ BETON = {"COLUMN", "BEAM", "SLAB", "FOOTING", "PILE", "STAIR", "ROOF"}  # ditamp
 WARNA_BESI = "#d9480f"
 WARNA_JENIS_MODE, WARNA_BIAYA_MODE = range(2)
 # opsi tampilan 3D yang diingat antar sesi ("1" = tampil)
-PREF_3D = {k: f"3d_{k}" for k in ("tepi", "grid", "oklusi", "petunjuk", "legenda_lipat")}
+PREF_3D = {k: f"3d_{k}" for k in ("tepi", "grid", "oklusi", "dimensi", "petunjuk", "legenda_lipat")}
 
 PERAN_RINGKAS = {
     "Elemen terpilih": "Elemen ini", "Pedestal (bagian kolom ini)": "Pedestal", "Segmen kolom yang sama": "Segmen kolom",
@@ -304,6 +305,7 @@ class Backend(QObject):
     teksSorotChanged = Signal()
     warnaChanged = Signal()
     opsiChanged = Signal()
+    dimensiChanged = Signal()
 
     dipilih = Signal(str)
     disorot = Signal(str)
@@ -330,8 +332,11 @@ class Backend(QObject):
             "label": QColor(tema.W["permukaan"]),
             "garis": QColor(tema.W["garis_kuat"]),
             "teks": QColor(tema.W["teks"]),
+            "dimensi": QColor("#e8eaee" if gelap else "#27303b"),
+            "dimensi_pilih": QColor(WARNA_PILIH if gelap else "#9a6a00"),
         }
-        self._opsi = {"grid": True, "tepi": True, "oklusi": True}
+        self._opsi = {"grid": True, "tepi": True, "oklusi": True, "dimensi": True}
+        self._dimensi = {"bangunan": {}, "elemen": {}}
         self._henti = QTimer(self, singleShot=True, interval=520, timeout=lambda: self._set_animasi(False))
 
     # --- properti untuk QML
@@ -375,13 +380,26 @@ class Backend(QObject):
             self._set_animasi(False)
 
     def atur_opsi(self, nama: str, nilai: bool):
-        """Opsi tampilan 3D: "grid" (grid lantai), "tepi" (garis tepi elemen), "oklusi" (bayangan sudut)."""
+        """Opsi tampilan 3D: "grid" (grid lantai), "tepi" (garis tepi elemen), "oklusi" (bayangan sudut), "dimensi"
+        (garis ukur bangunan & elemen terpilih, meter)."""
         if self._opsi.get(nama) != bool(nilai):
             self._opsi[nama] = bool(nilai)
             self.opsiChanged.emit()
 
     def opsi(self, nama: str) -> bool:
         return self._opsi[nama]
+
+    def atur_dimensi(self, bangunan: dict | None = None, elemen: dict | None = None, ganti_elemen: bool = False):
+        """Garis ukur per sisi pandang (dimensi3d): `bangunan` disimpan bila diberikan; `elemen` (None = tanpa elemen
+        terpilih) diganti bila ganti_elemen."""
+        if bangunan is not None:
+            self._dimensi["bangunan"] = bangunan
+        if ganti_elemen:
+            self._dimensi["elemen"] = elemen or {}
+        self.dimensiChanged.emit()
+
+    def gambar_dimensi(self) -> dict:
+        return self._dimensi
 
     def _get_teks(self):
         return self._teks_sorot
@@ -405,6 +423,11 @@ class Backend(QObject):
     grid = Property(bool, lambda s: s._opsi["grid"], notify=opsiChanged)
     tepi = Property(bool, lambda s: s._opsi["tepi"], notify=opsiChanged)
     oklusi = Property(bool, lambda s: s._opsi["oklusi"], notify=opsiChanged)
+    dimensi = Property(bool, lambda s: s._opsi["dimensi"], notify=opsiChanged)
+    gambarDimensi = Property("QVariant", gambar_dimensi, notify=dimensiChanged)
+    warnaDimensi = Property(QColor, lambda s: s._warna["dimensi"], notify=warnaChanged)
+    warnaDimensiPilih = Property(QColor, lambda s: s._warna["dimensi_pilih"], notify=warnaChanged)
+    warnaPilih = Property(QColor, lambda s: QColor(WARNA_PILIH), notify=warnaChanged)
     warnaLabel = Property(QColor, lambda s: s._warna["label"], notify=warnaChanged)
     warnaGaris = Property(QColor, lambda s: s._warna["garis"], notify=warnaChanged)
     warnaTeks = Property(QColor, lambda s: s._warna["teks"], notify=warnaChanged)
@@ -1180,6 +1203,8 @@ class Penampil3D(QWidget):
         mn, mx = model.batas()
         self.grid_lantai = GeometriGrid(float(mn[0]), float(mx[0]), float(mn[2]), float(mx[2]), model.tinggi_tanah())
         self.adegan_besi = AdeganModel(self)  # diisi saat mode Besi beton pertama kali dipilih
+        self.ukuran = dimensi_bangunan(model)  # garis ukur bangunan (as kolom, tinggi per lantai)
+        self.backend.atur_dimensi({"sisi": self.ukuran["sisi"], "tinggi": self.ukuran["tinggi"]})
         self._besi = None  # {gid "besi:<induk>": Besi3D}; None = belum dibaca
         self._pilih_besi = ""
         self.path_ifc = None
@@ -1242,7 +1267,8 @@ class Penampil3D(QWidget):
         self.btn_opsi.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.btn_opsi.setPopupMode(QToolButton.InstantPopup)
         self.btn_opsi.setCursor(Qt.PointingHandCursor)
-        self.btn_opsi.setToolTip("Atur yang ditampilkan: elemen tak dihitung, garis tepi, grid lantai, bayangan")
+        self.btn_opsi.setToolTip("Atur yang ditampilkan: elemen tak dihitung, dimensi (meter), garis tepi, "
+                                 "grid lantai, bayangan")
         menu = QMenu(self.btn_opsi)
         self.cb_lain = menu.addAction("Tampilkan elemen tak dihitung (abu-abu)")
         self.cb_lain.setCheckable(True)
@@ -1251,14 +1277,18 @@ class Penampil3D(QWidget):
         self.cb_lain.toggled.connect(lambda _b: self._warnai())
         menu.addSeparator()
         self.aksi_opsi = {}
-        for kunci, teks in (("tepi", "Garis tepi elemen"), ("grid", "Grid lantai (1 m)"),
-                            ("oklusi", "Bayangan di sudut (oklusi)"), ("petunjuk", "Petunjuk navigasi mouse")):
+        for kunci, teks in (("dimensi", "Dimensi / ukuran (meter)"), ("tepi", "Garis tepi elemen"),
+                            ("grid", "Grid lantai (1 m)"), ("oklusi", "Bayangan di sudut (oklusi)"),
+                            ("petunjuk", "Petunjuk navigasi mouse")):
             a = menu.addAction(teks)
             a.setCheckable(True)
             a.setChecked(get_pref(PREF_3D[kunci], "1") != "0")
             a.toggled.connect(lambda on, k=kunci: self._atur_opsi(k, on))
             self.aksi_opsi[kunci] = a
-            if kunci in ("tepi", "grid", "oklusi"):
+            if kunci == "dimensi":
+                a.setToolTip("Ukuran bangunan (as kolom ke as kolom, tinggi per lantai, elevasi) dan panjang × "
+                             "lebar × tinggi elemen yang dipilih, dalam meter")
+            if kunci in ("tepi", "grid", "oklusi", "dimensi"):
                 self.backend.atur_opsi(kunci, a.isChecked())
         self.legenda.atur_lipat(get_pref(PREF_3D["legenda_lipat"], "0") == "1")
         self.btn_opsi.setMenu(menu)
@@ -1357,12 +1387,20 @@ class Penampil3D(QWidget):
         self._opsi = None
         n_hitung = sum(1 for g in self._e3d if g in self._peta and self._peta[g]["baris"])
         self.label_sub.setText(
-            f"{len(self._e3d)} elemen di model, {n_hitung} menghasilkan item RAB. Klik elemen untuk melihat "
-            "kebutuhan biayanya.")
+            f"{len(self._e3d)} elemen di model, {n_hitung} menghasilkan item RAB. {self._teks_ukuran()}Klik elemen "
+            "untuk melihat kebutuhan biayanya.")
         if self._pilih:
             self._isi_panel()
         self._warnai()
         self._siapkan_cari()  # jenis elemen lain dapat diubah pengguna: daftar pencarian ikut diperbarui
+
+    def _teks_ukuran(self) -> str:
+        """'Ukuran 9,60 × 12,00 m (as kolom), tinggi 12,03 m. ' untuk subjudul."""
+        r = self.ukuran.get("ringkasan")
+        if not r:
+            return ""
+        p, lb = (meter(r[k])[:-2] for k in ("panjang", "lebar"))
+        return f"Ukuran {p} × {lb} m ({r['dasar']}), tinggi {meter(r['tinggi'])}. "
 
     def _opsi_harga(self) -> dict:
         if self._opsi is None:
@@ -1498,6 +1536,9 @@ class Penampil3D(QWidget):
         else:
             self._pilih_besi = ""
         gid = gid if gid in self._e3d else ""
+        if gid != self._pilih:
+            self.backend.atur_dimensi(elemen=dimensi_elemen(self._e3d[gid].posisi)["sisi"] if gid else None,
+                                      ganti_elemen=True)
         self._pilih = gid
         if not gid:
             self._terkait = set()
@@ -1863,7 +1904,7 @@ class Penampil3D(QWidget):
 
     def _atur_opsi(self, kunci: str, aktif: bool):
         set_pref(PREF_3D[kunci], "1" if aktif else "0")
-        if kunci in ("tepi", "grid", "oklusi"):
+        if kunci in ("tepi", "grid", "oklusi", "dimensi"):
             self.backend.atur_opsi(kunci, aktif)
         elif kunci == "petunjuk":
             self.petunjuk.setVisible(aktif)

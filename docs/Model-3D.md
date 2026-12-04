@@ -95,7 +95,7 @@ menyebut kolom tempat biayanya sudah dihitung, jadi tidak dihitung dua kali.
 | **Lantai: s.d. …** | sembunyikan lantai di atasnya, mis. *s.d. 00 Fondasi* menampilkan denah fondasi dan sloof saja |
 | **Tampilan lengkap / Arsitektur tembus pandang / Struktur saja / Besi beton** | Tembus pandang: dinding, atap, pintu, dan jendela dibuat transparan, dan klik menembus ke kolom/balok di baliknya. Struktur saja: hanya kolom, balok, pelat, fondasi, tangga, dan pekerjaan tanah. Besi beton: beton dibuat tembus pandang sehingga besi beton yang dimodelkan (IfcReinforcingBar) di dalamnya terlihat; lihat bagian di bawah |
 | **Warna jenis / Warna biaya** (pojok kiri atas tampilan) | Warna biaya: biru = elemen murah, merah = elemen mahal (peringkat persentil); legenda menampilkan biaya terendah, median, dan tertinggi |
-| **Opsi tampilan** (pojok kiri atas) | menu centang: **elemen tak dihitung** (abu-abu), **garis tepi elemen**, **grid lantai 1 m**, **bayangan di sudut** (oklusi ambien), dan **petunjuk navigasi**. Pilihan diingat untuk sesi berikutnya |
+| **Opsi tampilan** (pojok kiri atas) | menu centang: **dimensi / ukuran (meter)**, **elemen tak dihitung** (abu-abu), **garis tepi elemen**, **grid lantai 1 m**, **bayangan di sudut** (oklusi ambien), dan **petunjuk navigasi**. Pilihan diingat untuk sesi berikutnya |
 | **Legenda** (pojok kiri bawah) | klik judulnya untuk melipat / membuka; keadaannya diingat |
 
 Tata letak tampilan (versi 1.6):
@@ -108,6 +108,27 @@ Tata letak tampilan (versi 1.6):
   tebal tiap 5 m), garis tepi gelap tipis di setiap elemen, dan oklusi ambien di sudut pertemuan elemen. Model
   tampak lebih berdimensi dan bentuk elemen terbaca seperti gambar kerja.
 - Elemen terpilih berwarna kuning logo CostStruct (`#EEAC16`), garis tepinya cokelat tua.
+
+## Dimensi (ukuran dalam meter)
+
+Saat Model 3D dibuka, garis ukur bangunan langsung tampil, seperti garis ukur pada gambar kerja. Subjudul juga
+menyebut ringkasannya, mis. *Ukuran 9,60 × 12,00 m (as kolom), tinggi 12,03 m*.
+
+| Garis ukur | Isi |
+|---|---|
+| **Panjang dan lebar** (di muka tanah, sisi bangunan yang menghadap kamera) | rantai jarak antar-as kolom, mis. 3,00 / 2,70 / 2,40 m, dan ukuran total as ke as di luarnya (9,60 m). Kolom struktur ≥ 18 cm saja yang menjadi as; kolom praktis dan kolom kanopi/carport yang termasuk pekerjaan lain tidak. Model tanpa kolom memakai batas luar model |
+| **Tinggi** (di sudut bangunan yang paling kiri di layar) | tinggi tiap lantai (3,50 / 3,50 / 3,30 m sampai puncak atap), tinggi total dari ±0,00 ke puncak (12,03 m), kedalaman elemen terbawah di bawah muka tanah (fondasi), dan tanda elevasi ±0,00, +3,50, +7,00, … di setiap simpul |
+| **Elemen terpilih** (kuning) | **P × L × T** kotak terkecil yang membungkus elemen, mis. dinding *P × L × T = 2,70 × 0,15 × 3,17 m*, beserta garis ukur panjang, lebar, dan tinggi di elemen itu. Dinding atau balok miring diukur sepanjang sumbunya, bukan sumbu X/Z |
+
+- Garis ukur ikut berpindah ke sisi yang menghadap kamera saat model diputar.
+- Rantai yang hampir searah arah pandang disembunyikan bersama garis bantunya, mis. rantai sisi samping pada
+  pandangan Depan dan rantai tinggi pada pandangan Atas.
+- Angka yang bertabrakan dengan angka lain tidak digambar. Urutan prioritasnya: P × L × T elemen terpilih, ukuran
+  total, jarak antar-as, lalu elevasi. Angka segmen yang lebih panjang dari garisnya di layar juga tidak digambar;
+  angka itu muncul saat diperbesar.
+- Garis ukur dapat disembunyikan lewat **Opsi tampilan → Dimensi / ukuran (meter)**; pilihan diingat.
+- Garis ukur hanya untuk orientasi. Angkanya diambil dari geometri model 3D, jadi volume dan biaya tetap
+  dihitung dari dimensi elemen di hasil estimasi.
 
 ## Mode besi beton (pembesian)
 
@@ -144,6 +165,12 @@ tampilan kembali ke pilihan sebelumnya.
 - **Grid lantai** (`GeometriGrid`). Garis 1 m di bidang muka tanah: elevasi lantai yang paling dekat ke ±0,00
   (`Model3D.tinggi_tanah`, mis. *01 LANTAI 1*, bukan *00 FONDASI*). Garis dibuat sendiri (tanpa modul
   QtQuick3D.Helpers), jadi ukuran build .exe tidak bertambah.
+- **Dimensi** (`dimensi3d.py`, modul tanpa Qt). Data garis ukur dihitung sekali per model untuk keempat sisi
+  pandang ((±X, ±Z) kamera). Data itu dikirim ke QML lewat `Backend.gambarDimensi`, lalu digambar di `Canvas` 2D di
+  atas `View3D`. Proyeksi titik 3D ke layar dihitung sendiri di JavaScript dari posisi kamera (poros, putaran, jarak,
+  FOV vertikal), tanpa `mapFrom3DScene`, sehingga garis tetap tepat selama kamera bergerak. As kolom: titik tengah
+  denah IfcColumn yang berselisih < 15 cm digabung. Ukuran elemen: kotak terkecil di denah (convex hull + rotating
+  calipers; arah sejajar sumbu didahulukan bila luasnya sama).
 - **Grafis.** Penampil memakai Direct3D 11 di Windows; OpenGL / Vulkan / Metal di sistem lain. Bila driver grafis
   tidak menyediakannya, jendela menampilkan pesan dan panel biaya tetap dapat dipakai lewat combo pencarian elemen.
 - **File IFC.** Penampil membutuhkan file IFC asli proyek. Bila file dipindahkan, aplikasi memberi pesan.
@@ -162,7 +189,7 @@ tampilan kembali ke pilihan sebelumnya.
 
 ## Pengujian
 
-`tests/test_penampil3d.py` (25 tes) memakai model IFC buatan. Isinya: kolom = pedestal + kolom di atas footplate
+`tests/test_penampil3d.py` (26 tes) memakai model IFC buatan. Isinya: kolom = pedestal + kolom di atas footplate
 dan lantai kerja, dinding di atas sloof, dan perabot. Yang diuji:
 
 - **Geometri:** lantai, koordinat dunia vs koordinat tampilan, dan penghapusan segitiga tanpa luas.
@@ -187,5 +214,10 @@ dan lantai kerja, dinding di atas sloof, dan perabot. Yang diuji:
     tabel → panel 3D memuat volume baru.
 - **File hilang / grafis tidak tersedia:** pesan file IFC tidak ditemukan; bila API grafis 3D tidak tersedia, pesan
   tampil dan panel biaya tetap dapat dipakai lewat combo pencarian.
+- **Dimensi:** garis ukur tampil saat dibuka, P × L × T berganti mengikuti elemen terpilih dan hilang saat pilihan
+  dibatalkan, opsi Dimensi diingat. `tests/test_dimensi3d.py` (7 tes) menguji modul dimensi dengan model buatan:
+  rantai as kolom dan totalnya per sisi kamera (kolom praktis/kanopi diabaikan), garis bantu tegak lurus garis
+  ukurnya, rantai tinggi per lantai dengan kedalaman fondasi dan tanda elevasi, model tanpa kolom (batas luar), dan
+  P × L × T dinding miring 30° serta pelat.
 - **Besi beton:** tabung segi-6, besi dikelompokkan per elemen induk, mode besi (beton tembus pandang, klik besi →
   pembesian elemen induk), dan model tanpa besi (pesan, tampilan kembali).

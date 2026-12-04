@@ -377,6 +377,38 @@ def test_tampilan_3d_garis_tepi_grid_legenda_dan_opsi(qapp, proyek):
         d.deleteLater()
 
 
+def test_dimensi_bangunan_dan_elemen_terpilih(qapp, proyek):
+    """Garis ukur tampil saat 3D dibuka, P × L × T elemen terpilih ikut berganti, opsi Dimensi diingat."""
+    from database.preferensi_repository import get_pref
+    from gui.penampil3d import PREF_3D, Penampil3D
+
+    pid, _path, m = proyek
+    d = Penampil3D(pid, "Uji 3D", m)
+    try:
+        assert d.galat_qml == []
+        assert d.backend.dimensi  # tampil secara bawaan
+        gambar = d.backend.gambar_dimensi()
+        assert set(gambar["bangunan"]["sisi"]) == {"-1,-1", "-1,1", "1,-1", "1,1"}
+        assert set(gambar["bangunan"]["tinggi"]) == set(gambar["bangunan"]["sisi"])
+        assert gambar["elemen"] == {}
+        assert "Ukuran " in d.label_sub.text() and "tinggi " in d.label_sub.text()
+        k1 = _gid(d._peta, "Kolom K1")
+        d.pilih(k1)
+        el = d.backend.gambar_dimensi()["elemen"]
+        assert set(el) == set(gambar["bangunan"]["sisi"])
+        ringkas = el["1,1"]["label"][0]
+        assert ringkas[3].startswith("P × L × T = ") and ringkas[3].endswith(" m")
+        d.pilih("")
+        assert d.backend.gambar_dimensi()["elemen"] == {}
+        d.aksi_opsi["dimensi"].setChecked(False)
+        assert not d.backend.dimensi and get_pref(PREF_3D["dimensi"]) == "0"
+        d.aksi_opsi["dimensi"].setChecked(True)
+        assert d.backend.dimensi and get_pref(PREF_3D["dimensi"]) == "1"
+    finally:
+        d.close()
+        d.deleteLater()
+
+
 def test_tinggi_tanah_mengikuti_lantai_dekat_nol():
     from model3d import Model3D
 
