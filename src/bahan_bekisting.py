@@ -29,7 +29,7 @@ Catatan data HSPK: analisa bekisting kolom/balok/sloof memakai "Paku 12 cm" 0,4 
 sedangkan daftar harga dasar HSPK mencatat Paku 12 cm Rp 1.200 per buah, bukan per kg.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # Pekerjaan bekisting keluaran rule engine (semuanya memakai analisa HSPK 2.2.1.3.x)
 KODE_BEKISTING = (
@@ -50,7 +50,7 @@ class Bahan:
     harga: float  # harga dasar HSPK 2027 (untuk urutan & aturan paku; harga di database yang dipakai RAB)
 
 
-# Kayu rangka bekisting, urut dari yang termurah (harga dasar HSPK 2027)
+# Kayu rangka bekisting, urut dari yang termurah menurut harga dasar HSPK 2027 asli
 KAYU = (
     Bahan("kaso57", "Kaso 5/7 kayu kelas II", "Kaso 5/7 kayu kelas II", "m3", 5.0, 2_497_500.0),
     Bahan("kaso57k3", "Kaso 5/7 kayu kelas III", "Kayu kaso 5/7 kelas III", "m3", 5.0, 2_845_931.0),
@@ -81,6 +81,28 @@ PAKU = (
     (10.0, "Paku 4 inch", 22_200.0),
     (12.7, "Paku biasa 5 inchi", 26_000.0),
 )
+
+
+def _harga_terkini(kayu: tuple, triplek: tuple, paku: tuple) -> tuple:
+    """Harga di atas = harga HSPK 2027 asli. Harga yang dipakai mengikuti daftar harga dasar yang dimuat aplikasi
+    (termasuk koreksi tinjauan kewajaran harga, database/koreksi_hspk.py), supaya komponen bekisting yang diganti
+    berharga sama dengan sumber daya di database. Kaso kelas III kini lebih murah daripada kelas II; bawaan tetap
+    kaso kelas II (mutu rangka bekisting) dan dapat diganti di Pilihan Material."""
+    from database.hspk_bandung_2027 import HSD
+
+    harga = {}
+    for _t, nama, satuan, h in HSD:
+        harga.setdefault((" ".join(nama.split()).lower(), satuan.strip().lower()), h)
+
+    def h(nama, satuan, asal):
+        return harga.get((" ".join(nama.split()).lower(), satuan.strip().lower()), asal)
+
+    return (tuple(replace(b, harga=h(b.nama, b.satuan, b.harga)) for b in kayu),
+            tuple(replace(b, harga=h(b.nama, b.satuan, b.harga)) for b in triplek),
+            tuple((pj, nama, h(nama, "kg", hg)) for pj, nama, hg in paku))
+
+
+KAYU, TRIPLEK, PAKU = _harga_terkini(KAYU, TRIPLEK, PAKU)
 
 # Komponen analisa HSPK yang diganti. Bekisting fondasi & sloof HSPK (2.2.1.3.1/2) memakai papan kayu kelas III
 # sebagai muka bekisting tanpa triplek: papan & pakunya tidak diganti.

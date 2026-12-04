@@ -13,17 +13,24 @@ SUMBER DATA
   Ganti kode HSPK di PEMETAAN untuk memakai item lain (mis. genteng keramik, f'c 25 MPa).
 
 Harga satuan pekerjaan = sum(koefisien x harga dasar) x (1 + BUK 10%); hasilnya sama dengan
-harga F di dokumen HSPK (diuji di tests/test_hspk.py).
+harga F di dokumen HSPK (diuji di tests/test_hspk.py), kecuali analisa yang harga dasarnya dikoreksi hasil tinjauan
+kewajaran harga (database/koreksi_hspk.py: rekomendasi + 10% / + 15%); koreksinya dicatat pada pekerjaan.
+
+Pembesian rinci memakai pekerjaan per diameter (BSI.KOLOM.U13 dst.) yang bahan bajanya diganti sumber daya
+per diameter dari daftar harga besi beton (database/harga_besi.py); estimasi_service memilihnya menurut diameter
+baris hasil. Diameter tanpa harga sendiri memakai pekerjaan kelas BjTP / BjTS (BSI.KOLOM.U).
 
 """
 
 from bahan_bekisting import KAYU_BAWAAN, KODE_BEKISTING, TRIPLEK_BAWAAN, ganti_komponen, urai_varian
 from database.estimasi_repository import _connect
+from database.harga_besi import kode_diameter
 from database.hspk_bandung_2027 import AHSP, HSD, SATUAN, SUMBER
 from database.init_db import pastikan_skema
+from database.koreksi_hspk import ANALISA_DIKOREKSI, BESI_DIAMETER, DIKOREKSI, SUMBER_BESI, SUMBER_KOREKSI, norm
 from database.material import SLOT, SLOT_BAHAN, kode_varian
 
-SEED_VERSI = "17-hspk-bdg-2027-paku-menurut-kegunaan"
+SEED_VERSI = "18-koreksi-harga-hspk-dan-besi-per-diameter"
 
 SUMBER_HSPK = "HSPK Kota Bandung 2027"
 
@@ -162,6 +169,9 @@ for _slot in SLOT.values():
         if _o.catatan:
             CATATAN_PEMETAAN[_kode] = _o.catatan
 
+# kode pekerjaan pembesian per diameter -> (jenis P/U, diameter mm); bahan bajanya sumber daya per diameter
+BESI_PEKERJAAN = {}
+
 # Pembesian rinci per jenis baja (rules/penulangan.py): Ø < 12 mm = baja polos BjTP, D >= 12 mm =
 # baja ulir/sirip BjTS. Kolom/balok/sloof memakai analisa penulangan kolom-balok, pelat/dak/fondasi
 # telapak memakai analisa penulangan slab.
@@ -176,6 +186,15 @@ for _grup, _nama, _kategori, _hspk_p, _hspk_u in (
 ):
     PEMETAAN[f"BSI.{_grup}.P"] = (f"Pembesian {_nama} Besi Polos (BjTP) Ø < 12 mm", _kategori, "kg", _hspk_p)
     PEMETAAN[f"BSI.{_grup}.U"] = (f"Pembesian {_nama} Besi Ulir (BjTS) D ≥ 12 mm", _kategori, "kg", _hspk_u)
+    for _jenis, _d in BESI_DIAMETER:
+        _kode = kode_diameter(f"BSI.{_grup}.{_jenis}", _d)
+        _besi = "Besi Ulir (BjTS) D" if _jenis == "U" else "Besi Polos (BjTP) Ø"
+        PEMETAAN[_kode] = (f"Pembesian {_nama} {_besi}{_d}", _kategori, "kg", _hspk_u if _jenis == "U" else _hspk_p)
+        BESI_PEKERJAAN[_kode] = (_jenis, _d)
+    for _jenis in "PU":
+        CATATAN_PEMETAAN[f"BSI.{_grup}.{_jenis}"] = (
+            "Dipakai untuk diameter yang tidak punya harga sendiri di daftar harga besi; baris berdiameter standar "
+            f"memakai pekerjaan per diameter (BSI.{_grup}.{_jenis}<diameter>)")
 
 # Bab 6.2 Sistem Air Limbah (data asli, di luar lingkup rule engine; tersedia untuk input manual)
 for _kode in [k for k in AHSP if k.startswith("6.2.")]:
@@ -205,29 +224,32 @@ def _seed_sumber_daya(conn) -> dict:
     }
     peta = {}
 
-    def simpan(tipe, nama, satuan, harga):
+    def simpan(tipe, nama, satuan, harga, sumber=None):
         k = _kunci(tipe, nama, satuan)
         if k in peta:
             return
+        sumber = sumber or (SUMBER_KOREKSI if k in DIKOREKSI and abs(DIKOREKSI[k][1] - harga) < 0.005 else SUMBER_HSPK)
         r = ada.get(k)
         if r is None:
             sid = conn.execute(
                 "INSERT INTO sumber_daya (tipe, nama, satuan, harga, harga_bawaan, sumber) VALUES (?,?,?,?,?,?)",
-                (tipe, " ".join(nama.split()), " ".join(satuan.split()), harga, harga, SUMBER_HSPK),
+                (tipe, " ".join(nama.split()), " ".join(satuan.split()), harga, harga, sumber),
             ).lastrowid
             peta[k] = (sid, harga, harga)
         elif r["diubah_manual"]:
-            conn.execute("UPDATE sumber_daya SET harga_bawaan=?, sumber=? WHERE id=?", (harga, SUMBER_HSPK, r["id"]))
+            conn.execute("UPDATE sumber_daya SET harga_bawaan=?, sumber=? WHERE id=?", (harga, sumber, r["id"]))
             peta[k] = (r["id"], r["harga"], harga)
         else:
             conn.execute(
                 "UPDATE sumber_daya SET harga=?, harga_bawaan=?, sumber=? WHERE id=?",
-                (harga, harga, SUMBER_HSPK, r["id"]),
+                (harga, harga, sumber, r["id"]),
             )
             peta[k] = (r["id"], harga, harga)
 
     for tipe, nama, satuan, harga in HSD:
         simpan(tipe, nama, satuan, harga)
+    for b in BESI_DIAMETER.values():  # baja tulangan per diameter (daftar harga besi beton + eskalasi)
+        simpan("bahan", b["nama"], "kg", b["harga"], SUMBER_BESI)
     # Komponen analisa yang tidak tercantum di daftar HSD ikut ditambahkan. Analisa yang dipakai
     # aplikasi diproses lebih dulu: bila nama yang sama punya harga berbeda di analisa lain
     # (mis. 'Pasir beton' per kg), harga milik analisa yang dipakai yang menang.
@@ -241,6 +263,33 @@ def _seed_sumber_daya(conn) -> dict:
             if _beda_harga(peta, tipe, nama, satuan, harga):
                 simpan(tipe, _nama_varian(nama, sheet), satuan, harga)
     return peta
+
+
+def _ganti_baja(komponen: list, jenis: str, d: int) -> list:
+    """Komponen analisa pembesian dengan bahan baja kelas (BjTP < 12 mm / BjTS > 12 mm) diganti baja diameter d."""
+    b = BESI_DIAMETER[(jenis, d)]
+    return [(t, b["nama"], "kg", koef, b["harga"]) if t == "bahan" and norm(n).startswith("baja tulangan")
+            else (t, n, s, koef, h) for t, n, s, koef, h in komponen]
+
+
+def _rp(x: float) -> str:
+    if x >= 100:
+        return f"Rp {x:,.0f}".replace(",", ".")
+    return f"Rp {x:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _catatan_koreksi(kode_hspk: str, tanpa_baja: bool = False) -> str:
+    """Catatan harga dasar yang dikoreksi pada analisa (tinjauan kewajaran HSPK). `tanpa_baja`: pekerjaan per
+    diameter, bajanya sudah diganti baja diameter itu."""
+    ganti = [g for g in ANALISA_DIKOREKSI.get(kode_hspk, ())
+             if not (tanpa_baja and norm(g[0]).startswith("baja tulangan"))]
+    if not ganti:
+        return ""
+    teks = "; ".join(f"{' '.join(n.split())} {_rp(a)} → {_rp(b)}" for n, a, b in ganti[:4])
+    if len(ganti) > 4:
+        teks += f"; dan {len(ganti) - 4} bahan lain"
+    return (" · Harga dasar dikoreksi (tinjauan kewajaran HSPK: rekomendasi +10%, +15% bila HSPK ≥ 2,2× harga pasar,"
+            f" upah tanpa eskalasi): {teks}")
 
 
 def _nama_varian(nama: str, sheet: str) -> str:
@@ -291,6 +340,11 @@ def seed_pekerjaan():
                 komponen, ganti = ganti_komponen(komponen, KAYU_BAWAAN, TRIPLEK_BAWAAN)
                 if ganti:
                     catatan += " · Bahan bekisting disesuaikan: " + "; ".join(ganti)
+            if kode in BESI_PEKERJAAN:  # pembesian per diameter: baja kelas diganti baja diameter itu
+                b = BESI_DIAMETER[BESI_PEKERJAAN[kode]]
+                komponen = _ganti_baja(komponen, *BESI_PEKERJAAN[kode])
+                catatan += f" · Bahan baja: {b['nama']} {_rp(b['harga'])}/kg ({b['keterangan']}; {SUMBER_BESI})"
+            catatan += _catatan_koreksi(kode_hspk, kode in BESI_PEKERJAAN)
             if kode in CATATAN_PEMETAAN:
                 catatan += f" · {CATATAN_PEMETAAN[kode]}"
             if kode_hspk in SELISIH_DOKUMEN:

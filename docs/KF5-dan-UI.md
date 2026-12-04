@@ -25,8 +25,9 @@ Harga satuan pekerjaan = (A bahan + B upah + C alat) + biaya umum & keuntungan 1
 | Alternatif: Tambah material | Tombol **Tambah Material**: jenis, nama, satuan, merk, harga |
 
 Fitur tambahan:
-- **Kembalikan ke bawaan**: kembali ke harga HSPK Kota Bandung 2027.
-- **Status harga**: `HSPK`, `Diubah`, `Tambahan`. Filter *Hanya yang dipakai pekerjaan* (aktif secara
+- **Kembalikan ke bawaan**: kembali ke harga HSPK Kota Bandung 2027 (harga terkoreksi untuk harga yang tidak wajar).
+- **Status harga**: `HSPK`, `HSPK dikoreksi` (harga tidak wajar diganti rekomendasi tinjauan + eskalasi),
+  `Harga besi` (baja tulangan per diameter), `Diubah`, `Tambahan`. Lihat `docs/Koreksi-Harga-HSPK.md`. Filter *Hanya yang dipakai pekerjaan* (aktif secara
   default) menyaring 3.680 harga dasar HSPK menjadi yang dipakai analisa, yang diubah, dan tambahan pengguna.
 - **Tab Analisa Pekerjaan (AHSP)**: rincian A/B/C/BUK setiap pekerjaan. Komponen tambahan (misalnya sewa
   alat) bisa ditambahkan dan dihapus. Komponen bawaan AHSP dijaga tetap utuh.

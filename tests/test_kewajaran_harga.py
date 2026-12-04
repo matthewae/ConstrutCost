@@ -68,28 +68,43 @@ def test_analisa_mutu_rendah_koefisien_dan_rentang():
     assert t[5]["harga_acuan"] == 2_500_000 and t[5]["jenis"] == "pekerjaan"
 
 
+def _air_liter_lama():
+    """Harga Air per liter dikembalikan ke harga HSPK asal (Rp1.854/liter, salah satuan) seperti estimator yang
+    mengetik harga janggal: data bawaan sudah dikoreksi (koreksi_hspk.py), K4 tetap menandai harga yang diedit."""
+    from database.harga_repository import daftar_sumber_daya, ubah_sumber_daya
+    from database.seed_data import seed_pekerjaan
+
+    seed_pekerjaan()
+    air = next(s for s in daftar_sumber_daya() if s["nama"] == "Air" and s["satuan"] == "liter")
+    ubah_sumber_daya(air["id"], 1_854)
+    return air["id"]
+
+
 def test_data_hspk_bawaan_dan_harga_tidak_diubah(db_sementara):
     from database.harga_repository import daftar_pekerjaan, daftar_sumber_daya, ubah_sumber_daya
     from database.kewajaran_harga import periksa_harga
     from database.seed_data import seed_pekerjaan
 
-    seed_pekerjaan()  # data HSPK bawaan (siapkan_database saat aplikasi dibuka)
+    seed_pekerjaan()  # data HSPK bawaan (siapkan_database saat aplikasi dibuka), harga tidak wajar sudah dikoreksi
     sebelum = {s["id"]: s["harga"] for s in daftar_sumber_daya()}
     temuan = periksa_harga()
     nama = {(t["jenis"], t["nama"]) for t in temuan}
+    assert ("sumber_daya", "Paku 12 cm") in nama  # sisa temuan yang belum ada harga rekomendasinya
     for n in ("Air", "Mortar siap pakai", "Baja Tulangan Sirip (BjTS) diameter < 12 mm",
-              "Cat dasar (cat tembok interior)"):
-        assert ("sumber_daya", n) in nama, n
+              "Cat dasar (cat tembok interior)", "Semen Portland (PC)"):
+        assert ("sumber_daya", n) not in nama, n
     kode = {t["kode"] for t in temuan if t["jenis"] == "pekerjaan"}
-    assert {"LTK.FONDASI", "LTK.LANTAI", "RLG.PENGAMAN"} <= kode
-    assert not kode & {"BTN.KOLOM", "RLG.TANGGA"}
-    assert ("sumber_daya", "Semen Portland (PC)") not in nama
+    assert {"LTK.FONDASI", "LTK.LANTAI"} <= kode  # koefisien batu split 1,009 kg/m³
+    assert not kode & {"BTN.KOLOM", "RLG.TANGGA", "RLG.PENGAMAN"}
     assert {s["id"]: s["harga"] for s in daftar_sumber_daya()} == sebelum  # hanya peringatan
     assert len(daftar_pekerjaan()) > 100
 
-    air = next(t for t in temuan if t["nama"] == "Air" and t["jenis"] == "sumber_daya")
-    ubah_sumber_daya(air["id"], 40)  # estimator memperbaiki harga sendiri -> peringatan hilang
-    assert ("sumber_daya", air["id"]) not in {(t["jenis"], t["id"]) for t in periksa_harga()}
+    air = _air_liter_lama()
+    sebelum = {s["id"]: s["harga"] for s in daftar_sumber_daya()}
+    assert ("sumber_daya", air) in {(t["jenis"], t["id"]) for t in periksa_harga()}
+    assert {s["id"]: s["harga"] for s in daftar_sumber_daya()} == sebelum
+    ubah_sumber_daya(air, 40)  # estimator memperbaiki harga sendiri -> peringatan hilang
+    assert ("sumber_daya", air) not in {(t["jenis"], t["id"]) for t in periksa_harga()}
 
 
 def test_temuan_proyek_dampak_dan_export(db_sementara, tmp_path):
@@ -102,6 +117,7 @@ def test_temuan_proyek_dampak_dan_export(db_sementara, tmp_path):
     from estimasi_service import jalankan_estimasi
     from export_service import OpsiExport, ambil_data_export, export_excel
 
+    _air_liter_lama()
     pid = create_proyek("AC20", str(AC20))
     jalankan_estimasi(pid)
     temuan = temuan_proyek(pid)
@@ -145,6 +161,7 @@ def test_halaman_harga_dan_estimasi_menandai_harga_janggal(db_sementara, qapp):
     from gui.harga_page import HargaPage
     from gui.kewajaran_dialog import KewajaranDialog
 
+    _air_liter_lama()
     pid = create_proyek("AC20", str(AC20))
     jalankan_estimasi(pid)
     hal = HargaPage()
@@ -157,8 +174,8 @@ def test_halaman_harga_dan_estimasi_menandai_harga_janggal(db_sementara, qapp):
     assert not hal.tab_dasar.editor.label_periksa.isHidden()
     assert "salah satuan" in hal.tab_dasar.editor.label_periksa.text()
 
-    rlg = next(t for t in hal._temuan if t["kode"] == "RLG.PENGAMAN")
-    hal.fokus_pekerjaan(rlg["id"])
+    ltk = next(t for t in hal._temuan if t["kode"] == "LTK.FONDASI")
+    hal.fokus_pekerjaan(ltk["id"])
     assert not hal.tab_analisa.label_periksa.isHidden()
 
     dlg = KewajaranDialog(hal._temuan, hal)

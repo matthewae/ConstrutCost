@@ -6,11 +6,13 @@ tipe menghitung ulang pembesian seluruh proyek (hitung_ulang_penulangan).
 """
 
 import json
+import re
 from pathlib import Path
 
 import elemen_lain
 from aktivitas import catat
 from database.estimasi_repository import BUK_RATE, _connect
+from database.harga_besi import kode_diameter
 from database.init_db import pastikan_skema
 from database.material_repository import kode_elemen, kode_proyek, slot_tanpa_model
 from database.parameter_repository import muat_parameter
@@ -72,13 +74,19 @@ def _harga_dan_kode(conn, proyek_id: int):
     return harga, (kode_proyek(conn, proyek_id, kode_ke_id), kode_ke_id)
 
 
+def _pekerjaan_id(peta: dict, h) -> int | None:
+    """pekerjaan_id satu baris hasil rule: pembesian rinci masuk ke pekerjaan per diameter (harga baja diameter itu)
+    bila ada, selain itu ke pekerjaan kodenya (pekerjaan kelas BjTP / BjTS untuk diameter tanpa harga sendiri)."""
+    return peta.get(kode_diameter(h.kode, h.diameter)) or peta.get(h.kode)
+
+
 def _simpan_hasil(conn, proyek_id, elemen_id, hasil, harga, kode, peringatan, material=None) -> int:
     """`kode` = (peta kode proyek, peta kode_ahsp -> id) dari _harga_dan_kode; `material` = pilihan
     material khusus elemen (JSON elemen_proyek.material) yang menimpa pilihan proyek."""
     peta = kode_elemen(*kode, material, conn)
     n = 0
     for h in hasil:
-        pid = peta.get(h.kode)
+        pid = _pekerjaan_id(peta, h)
         if pid is None and h.kode.startswith("LAIN|"):
             pid = _pekerjaan_lain(conn, h.kode, kode[1])
         if pid is None:
@@ -499,8 +507,9 @@ def _selaraskan_elemen_lain(conn, proyek_id: int, semua: list, konteks, paramete
             continue
         hasil, _ = terapkan_rules(el, konteks, parameter)
         peta = kode_elemen(*kode_ke_id, el.get("material"), conn)  # kode_ke_id = (peta proyek, kode_ahsp -> id)
-        if all(h.kode in peta for h in hasil):
-            baru = sorted((peta[h.kode], round(h.volume, 6), h.uraian or None, h.diameter) for h in hasil)
+        pid = [_pekerjaan_id(peta, h) for h in hasil]
+        if None not in pid:
+            baru = sorted((p, round(h.volume, 6), h.uraian or None, h.diameter) for p, h in zip(pid, hasil))
             if baru == sorted(lama.get(el["id"], [])):
                 continue
         conn.execute("UPDATE elemen_proyek SET tipe_id = ? WHERE id = ?", (el.get("tipe_id"), el["id"]))
@@ -554,10 +563,30 @@ def _simpan_khusus(conn, syarat: str, args: tuple) -> dict:
     }
 
 
+_KELUARGA_BESI = re.compile(r"^(BSI\.[A-Z_]+\.[PU])\d*$")
+
+
+def _cadangan_khusus(conn, pid: int, uraian) -> list:
+    """Syarat SQL (berurutan) baris baru elemen yang sama untuk harga khusus yang barisnya tidak ditemukan lagi:
+    pekerjaan sama dengan uraian lain, lalu untuk pembesian rinci pekerjaan sejenis diameter lain (BSI.BALOK.U13 ->
+    BSI.BALOK.U16 / BSI.BALOK.U), uraian sama lebih dulu."""
+    out = [("pekerjaan_id = ?", (pid,))]
+    kode = conn.execute("SELECT kode_ahsp FROM pekerjaan WHERE id = ?", (pid,)).fetchone()
+    m = _KELUARGA_BESI.match((kode[0] if kode else "") or "")
+    if m:
+        keluarga = ("pekerjaan_id IN (SELECT id FROM pekerjaan WHERE kode_ahsp = ? OR kode_ahsp GLOB ?)",
+                    (m.group(1), m.group(1) + "[0-9]*"))
+        out += [(f"uraian IS ? AND {keluarga[0]}", (uraian, *keluarga[1])), keluarga]
+    return out
+
+
 def _pulihkan_khusus(conn, simpan: dict) -> None:
     """Pasang kembali harga khusus & catatan ke baris baru dengan elemen, pekerjaan, dan uraian sama.
-    Bila uraian berubah (mis. tulangan 6 D13 -> 4 D16 setelah tipe penulangan diubah), dipasang ke baris
-    elemen & pekerjaan yang sama, karena harga khusus berlaku per satuan pekerjaan."""
+    Baris yang tidak ditemukan lagi (mis. tulangan 6 D13 -> 4 D16 setelah tipe penulangan diubah, sehingga baris
+    pindah dari pekerjaan D13 ke D16) dipasang ke baris elemen yang sama menurut _cadangan_khusus() yang belum
+    berharga khusus, karena harga khusus berlaku per satuan pekerjaan. Kecocokan persis didahulukan untuk semua
+    baris agar tidak tertimpa cadangan."""
+    sisa = []
     for (eid, pid, uraian), (hm, catatan) in simpan.items():
         cur = conn.execute(
             """UPDATE hasil_estimasi SET harga_manual = ?, catatan = ?,
@@ -566,13 +595,18 @@ def _pulihkan_khusus(conn, simpan: dict) -> None:
             (hm, catatan, hm, hm, eid, pid, uraian),
         )
         if cur.rowcount == 0:
-            conn.execute(
-                """UPDATE hasil_estimasi SET harga_manual = COALESCE(harga_manual, ?),
-                       catatan = COALESCE(catatan, ?),
-                       subtotal_biaya = CASE WHEN ? IS NULL THEN subtotal_biaya ELSE volume_pekerjaan * ? END
-                   WHERE elemen_id = ? AND pekerjaan_id = ? AND harga_manual IS NULL""",
-                (hm, catatan, hm, hm, eid, pid),
+            sisa.append((eid, pid, uraian, hm, catatan))
+    for eid, pid, uraian, hm, catatan in sisa:
+        for syarat, args in _cadangan_khusus(conn, pid, uraian):
+            cur = conn.execute(
+                f"""UPDATE hasil_estimasi SET harga_manual = COALESCE(harga_manual, ?),
+                        catatan = COALESCE(catatan, ?),
+                        subtotal_biaya = CASE WHEN ? IS NULL THEN subtotal_biaya ELSE volume_pekerjaan * ? END
+                    WHERE elemen_id = ? AND harga_manual IS NULL AND {syarat}""",
+                (hm, catatan, hm, hm, eid, *args),
             )
+            if cur.rowcount:
+                break
 
 
 def hitung_ulang_penulangan(proyek_id: int, parameter=None) -> dict:

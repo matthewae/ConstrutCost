@@ -3,7 +3,8 @@
 import pytest
 
 from database.hspk_bandung_2027 import HSD
-from database.seed_data import ANALISA, PEMETAAN, SELISIH_DOKUMEN
+from database.koreksi_hspk import AHSP_ASLI, ANALISA_DIKOREKSI
+from database.seed_data import ANALISA, BESI_PEKERJAAN, PEMETAAN, SELISIH_DOKUMEN, _ganti_baja
 
 
 def test_data_hspk_lengkap():
@@ -15,10 +16,11 @@ def test_data_hspk_lengkap():
 
 @pytest.mark.parametrize("kode", sorted(PEMETAAN))
 def test_analisa_hspk_sama_dengan_harga_dokumen(kode):
-    """sum(koefisien x harga dasar) x 1,10 harus sama dengan harga F di dokumen HSPK, kecuali selisih dokumen yang
-    sudah dicatat (SELISIH_DOKUMEN: aplikasi memakai hitungan koefisien)."""
+    """sum(koefisien x harga dasar asli) x 1,10 harus sama dengan harga F di dokumen HSPK (impor data benar),
+    kecuali selisih dokumen yang sudah dicatat (SELISIH_DOKUMEN: aplikasi memakai hitungan koefisien)."""
     _nama, _kategori, _satuan, kode_hspk = PEMETAAN[kode]
     _sheet, _uraian, harga_f, komponen = ANALISA[kode_hspk]
+    komponen = AHSP_ASLI.get(kode_hspk, komponen)  # sebelum koreksi tinjauan kewajaran harga
     hitungan = sum(k[3] * k[4] for k in komponen) * 1.10
     if kode_hspk in SELISIH_DOKUMEN:
         assert hitungan != pytest.approx(harga_f, abs=1.0)  # catatan masih berlaku
@@ -27,7 +29,8 @@ def test_analisa_hspk_sama_dengan_harga_dokumen(kode):
 
 
 def test_harga_satuan_aplikasi_sama_dengan_hspk(db_sementara):
-    """Setelah seed (harga dasar digabung per nama), harga satuan setiap pekerjaan = harga F HSPK."""
+    """Setelah seed (harga dasar digabung per nama), harga satuan setiap pekerjaan = hitungan analisa HSPK: harga F
+    dokumen, atau hitungan koefisien x harga dasar terkoreksi bila analisa memuat harga yang dikoreksi (dicatat)."""
     from database.harga_repository import daftar_pekerjaan
     from database.seed_data import seed_pekerjaan
 
@@ -38,11 +41,18 @@ def test_harga_satuan_aplikasi_sama_dengan_hspk(db_sementara):
     for p in daftar_pekerjaan():
         kode_hspk = PEMETAAN[p["kode_ahsp"]][3]
         f = ANALISA[kode_hspk][2]
-        if kode_hspk in SELISIH_DOKUMEN:
-            continue  # selisih dokumen tercatat: harga = hitungan koefisien
+        komponen = ANALISA[kode_hspk][3]
+        dikoreksi = kode_hspk in ANALISA_DIKOREKSI
+        assert ("Harga dasar dikoreksi" in (p["catatan"] or "")) == (
+            dikoreksi and any(not g[0].lower().startswith("baja tulangan") or p["kode_ahsp"] not in BESI_PEKERJAAN
+                              for g in ANALISA_DIKOREKSI[kode_hspk])), p["kode_ahsp"]
+        if dikoreksi or kode_hspk in SELISIH_DOKUMEN:
+            f = sum(k[3] * k[4] for k in komponen) * 1.10  # harga = hitungan koefisien x harga dasar terkoreksi
+        if p["kode_ahsp"] in BESI_PEKERJAAN:  # pembesian per diameter: baja kelas diganti baja diameter itu
+            f = sum(k[3] * k[4] for k in _ganti_baja(komponen, *BESI_PEKERJAAN[p["kode_ahsp"]])) * 1.10
         if p["kode_ahsp"] in KODE_BEKISTING:
             # bekisting: kayu & triplek termurah dan paku sesuai tebal bekisting (bahan_bekisting.py); koefisien HSPK
-            komponen, ganti = ganti_komponen(ANALISA[kode_hspk][3], KAYU_BAWAAN, TRIPLEK_BAWAAN)
+            komponen, ganti = ganti_komponen(komponen, KAYU_BAWAAN, TRIPLEK_BAWAAN)
             f = sum(k[3] * k[4] for k in komponen) * 1.10
             assert ("Bahan bekisting disesuaikan" in (p["catatan"] or "")) == bool(ganti)
         if abs(p["harga_satuan"] - f) > 1.0:

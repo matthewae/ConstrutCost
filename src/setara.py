@@ -180,9 +180,10 @@ def _kemasan(jumlah: float, besar: float, nama_besar: str, kecil: float, nama_ke
 
 def sebaran_baja(nama: str, besi: dict | None) -> tuple:
     """({diameter: bagian berat 0..1}, asumsi?) baja tulangan menurut diameter: diameter di nama (dowel, tie bar,
-    besi angkur), atau sebaran berat penulangan `besi` = {diameter: kg} untuk jenisnya (polos / ulir)."""
+    besi angkur, baja per diameter "BjTS D13" / "BjTP Ø8"), atau sebaran berat penulangan `besi` = {diameter: kg}
+    untuk jenisnya (polos / ulir)."""
     n = nama.lower()
-    m = re.search(r"(?:dia\.?|diameter|ø)\s*(\d+(?:[.,]\d+)?)", n)
+    m = re.search(r"(?:dia\.?|diameter|ø|\bd(?=\d))\s*(\d+(?:[.,]\d+)?)", n)
     if m:
         return {_bil(m.group(1)): 1.0}, False
     kata_ulir = any(k in n for k in ("bjts", "ulir", "sirip", "u-39", "u39", "u-48", "u48"))

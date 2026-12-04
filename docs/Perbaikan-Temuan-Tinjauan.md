@@ -46,7 +46,11 @@ Tampilan: pita peringatan + daftar di halaman Harga Satuan (status "▲ Periksa 
 harga dan analisa), pita di Hasil Estimasi dengan uji sensitivitas, sheet ASUMSI Excel, dan catatan PDF. Harga
 acuan hanya pembanding untuk menghitung selisih bila harga disamakan, bukan harga pengganti.
 
-Temuan pada data HSPK bawaan (dipakai analisa aplikasi): air Rp1.854/liter, BjTS < 12 mm (1,46× BjTP), BjTS >
+Pembaruan: harga yang tidak wajar di data HSPK bawaan kini dikoreksi (rekomendasi tinjauan + 10%, + 15% bila HSPK
+≥ 2,2× harga pasar, upah tanpa eskalasi) dan baja tulangan dihargai per diameter; lihat `docs/Koreksi-Harga-HSPK.md`.
+K4 tetap memeriksa data terkoreksi dan harga yang diubah pengguna.
+
+Temuan pada data HSPK bawaan sebelum koreksi (dipakai analisa aplikasi): air Rp1.854/liter, BjTS < 12 mm (1,46× BjTP), BjTS >
 12 mm Rp36.725/kg, bata merah Rp3.885/buah, mortar siap pakai Rp42.800/kg, cat dasar tembok interior
 Rp173.715/kg, cat tembok eksterior Rp1.624.000/kg, cat plafon eksterior Rp231.000/kg, pasir beton Rp920/kg, paku
 12 cm Rp1.200/kg; analisa lantai kerja/rabat K-100 (104% K-250; koefisien split 1,009 kg/m³) dan beton planter

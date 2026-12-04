@@ -28339,4 +28339,4 @@ BAB = {
 # Koreksi data workbook disimpan terpisah agar tidak hilang saat modul ini dibuat ulang.
 from database.koreksi_hspk import terapkan_koreksi  # noqa: E402
 
-terapkan_koreksi(SATUAN, AHSP)
+terapkan_koreksi(SATUAN, AHSP, HSD)

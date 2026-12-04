@@ -234,10 +234,34 @@ def test_kebutuhan_besi_per_diameter(proyek_ac20):
 
 
 def test_harga_polos_dan_ulir_mengikuti_hspk(proyek_ac20):
+    """Pekerjaan kelas memakai analisa HSPK dengan harga baja kelas terkoreksi; baris berdiameter memakai pekerjaan
+    per diameter yang hanya berbeda pada harga bajanya (koefisien baja 1,05 kolom-balok, 1,02 pelat)."""
     from database.estimasi_repository import get_harga_satuan_pekerjaan
+    from database.koreksi_hspk import BESI_DIAMETER
 
     _, conn = proyek_ac20
     kode = {r["kode_ahsp"]: r["id"] for r in conn.execute("SELECT id, kode_ahsp FROM pekerjaan")}
-    assert get_harga_satuan_pekerjaan(kode["BSI.KOLOM.P"]) == pytest.approx(27868, abs=1)  # 2.2.1.1.3
-    assert get_harga_satuan_pekerjaan(kode["BSI.KOLOM.U"]) == pytest.approx(44288, abs=1)  # 2.2.1.1.4a
-    assert get_harga_satuan_pekerjaan(kode["BSI.PELAT.U"]) == pytest.approx(42171, abs=1)  # 2.2.1.1.2a
+    harga = {k: get_harga_satuan_pekerjaan(kode[k]) for k in ("BSI.KOLOM.P", "BSI.KOLOM.U", "BSI.PELAT.U",
+                                                                "BSI.KOLOM.P8", "BSI.KOLOM.U13", "BSI.PELAT.U16")}
+    baja = {r["nama"]: r["harga"] for r in conn.execute("SELECT nama, harga FROM sumber_daya")}
+    kelas_p, kelas_u = baja["Baja Tulangan Polos (BjTP) diameter < 12 mm"], baja["Baja Tulangan Sirip (BjTS) diameter >12 mm"]
+    assert harga["BSI.KOLOM.P8"] - harga["BSI.KOLOM.P"] == pytest.approx(
+        1.05 * (BESI_DIAMETER[("P", 8)]["harga"] - kelas_p) * 1.10)  # 2.2.1.1.3
+    assert harga["BSI.KOLOM.U13"] - harga["BSI.KOLOM.U"] == pytest.approx(
+        1.05 * (BESI_DIAMETER[("U", 13)]["harga"] - kelas_u) * 1.10)  # 2.2.1.1.4a
+    assert harga["BSI.PELAT.U16"] - harga["BSI.PELAT.U"] == pytest.approx(
+        1.02 * (BESI_DIAMETER[("U", 16)]["harga"] - kelas_u) * 1.10)  # 2.2.1.1.2a
+
+
+def test_baris_berdiameter_memakai_pekerjaan_per_diameter(proyek_ac20):
+    from database.harga_besi import kode_diameter
+
+    _, conn = proyek_ac20
+    rows = conn.execute(
+        """SELECT p.kode_ahsp, he.diameter FROM hasil_estimasi he JOIN pekerjaan p ON p.id = he.pekerjaan_id
+           WHERE p.kode_ahsp LIKE 'BSI.%' AND he.diameter IS NOT NULL""").fetchall()
+    assert rows
+    for r in rows:
+        dasar = r["kode_ahsp"].rstrip("0123456789")
+        assert r["kode_ahsp"] == (kode_diameter(dasar, r["diameter"]) or dasar)
+        assert r["kode_ahsp"] != dasar  # diameter standar aplikasi semuanya punya harga sendiri

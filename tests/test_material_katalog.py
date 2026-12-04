@@ -89,7 +89,12 @@ def test_ganti_pilihan_mengganti_pekerjaan_tanpa_mengubah_volume(db_sementara):
     assert {r["kode_ahsp"] for r in baru} == {"DND.BATA~merah"}
     assert baru[0]["nama_pekerjaan"].startswith("Pasangan Dinding Bata Merah")
     harga = get_harga_satuan_pekerjaan(baru[0]["pekerjaan_id"])
-    assert harga == pytest.approx(426435, abs=1)  # HSPK 3.6.1.8
+    # HSPK 3.6.1.8 (harga F dokumen Rp426.435); bata merah & bahan lain di analisanya dikoreksi (koreksi_hspk.py)
+    from database.koreksi_hspk import AHSP_ASLI
+    from database.seed_data import ANALISA
+
+    assert sum(k[3] * k[4] for k in AHSP_ASLI["3.6.1.8"]) * 1.10 == pytest.approx(426435, abs=1)
+    assert harga == pytest.approx(sum(k[3] * k[4] for k in ANALISA["3.6.1.8"][3]) * 1.10)
     ubah = next(r for r in baru if r["hasil_id"] == dinding[0]["hasil_id"])
     assert ubah["volume_pekerjaan"] == 7.5 and ubah["subtotal_biaya"] == pytest.approx(7.5 * harga)
     kolom = _baris(pid, "BTN.PELAT")

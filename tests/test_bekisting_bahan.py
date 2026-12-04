@@ -92,7 +92,8 @@ def test_pilihan_kayu_dan_triplek_per_proyek(proyek):
     total_awal = sum(r["subtotal_biaya"] for r in awal)
 
     opsi = ringkasan_opsi()
-    assert opsi["BSK.KAYU"]["dasar"] == pytest.approx(2_497_500) and opsi["BSK.TRIPLEK"]["dasar"] == 150_000
+    # kaso 5/7 kelas II: HSPK Rp2.497.500/m³ dikoreksi menjadi rekomendasi Rp1.650.000 + 10% (koreksi_hspk.py)
+    assert opsi["BSK.KAYU"]["dasar"] == pytest.approx(1_815_000) and opsi["BSK.TRIPLEK"]["dasar"] == 150_000
     assert opsi["BSK.KAYU~balok612k2"]["dasar"] > opsi["BSK.KAYU"]["dasar"]
 
     hasil = simpan_pilihan(pid, {"BSK.KAYU": "balok612k2", "BSK.TRIPLEK": "p12"})

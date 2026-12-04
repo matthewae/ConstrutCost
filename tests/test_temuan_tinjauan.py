@@ -593,7 +593,7 @@ def test_koreksi_hspk_terpisah_dari_data_impor():
     assert all(SATUAN[k] == "m'" for k in KOREKSI_SATUAN)
     assert {c[2] for c in AHSP["7.3.1"][3] if c[1] == "Semen Portland (PC)"} == {"kg"}
     generator = (Path(__file__).resolve().parents[1] / "tools" / "impor_hspk.py").read_text(encoding="utf-8")
-    assert "terapkan_koreksi(SATUAN, AHSP)" in generator  # modul hasil impor ulang tetap memuat koreksi
+    assert "terapkan_koreksi(SATUAN, AHSP, HSD)" in generator  # modul hasil impor ulang tetap memuat koreksi
 
 
 def test_versi_skema_dan_indeks(db_sementara):

@@ -12,6 +12,7 @@ import copy
 from dataclasses import replace
 
 from database.estimasi_repository import _connect
+from database.harga_besi import kode_diameter
 from database.material_repository import kode_elemen
 from database.parameter_repository import muat_parameter
 from database.penulangan_repository import pasang_tipe
@@ -29,7 +30,7 @@ def _hitung(conn, proyek_id: int, elemen: list, parameter, harga, kode) -> dict:
     for el, hasil in keluaran:
         peta = kode_elemen(*kode, el.get("material"), conn)
         for h in hasil:
-            pid = peta.get(h.kode)
+            pid = peta.get(kode_diameter(h.kode, h.diameter)) or peta.get(h.kode)  # sama dengan RAB (estimasi_service)
             if pid is None:
                 continue
             d = per.setdefault(pid, [0.0, 0.0])

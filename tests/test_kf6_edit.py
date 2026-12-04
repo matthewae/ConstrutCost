@@ -62,7 +62,11 @@ def test_harga_khusus_baris_tidak_ditimpa_terapkan_harga(proyek):
     r = conn.execute("SELECT * FROM hasil_estimasi WHERE id = ?", (b["id"],)).fetchone()
     assert r["harga_manual"] is None
     # dinding AC20 bermaterial "Leichtbeton" tebal 30 cm → bata ringan 20 cm dari model (Q7), bukan bawaan 10 cm
-    assert r["subtotal_biaya"] == pytest.approx(10.0 * 631512.3, rel=1e-4)
+    from database.estimasi_repository import get_harga_satuan_pekerjaan
+
+    kode = conn.execute("SELECT kode_ahsp FROM pekerjaan WHERE id = ?", (b["pekerjaan_id"],)).fetchone()[0]
+    assert kode == "DND.BATA~ringan20"
+    assert r["subtotal_biaya"] == pytest.approx(10.0 * get_harga_satuan_pekerjaan(b["pekerjaan_id"]), rel=1e-4)
 
     with pytest.raises(NilaiTidakValid, match="lebih besar dari nol"):
         ubah_harga_baris([b["id"]], 0)

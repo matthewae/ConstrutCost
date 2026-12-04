@@ -106,7 +106,11 @@ def test_harga_galian_dan_urugan(db_sementara):
     assert get_harga_satuan_pekerjaan(kode["TNH.PASIR.LANTAI"]) == pytest.approx(452310, abs=1)
     assert get_harga_satuan_pekerjaan(kode["TNH.URUG.KEMBALI"]) == pytest.approx(122066, abs=1)
     assert get_harga_satuan_pekerjaan(kode["PSP.BERSIH"]) == pytest.approx(24413, abs=1)
-    assert get_harga_satuan_pekerjaan(kode["PSP.BOWPLANK"]) == pytest.approx(76453, abs=1)
+    # bouwplank 1.1.4.2: harga F dokumen Rp76.453, kayu & paku di analisanya dikoreksi (koreksi_hspk.py)
+    from database.seed_data import ANALISA
+
+    komp = ANALISA["1.1.4.2"][3]
+    assert get_harga_satuan_pekerjaan(kode["PSP.BOWPLANK"]) == pytest.approx(sum(k[3] * k[4] for k in komp) * 1.10)
 
 
 def test_ac20_punya_bab_pekerjaan_tanah(db_sementara):

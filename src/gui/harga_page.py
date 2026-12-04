@@ -56,6 +56,7 @@ from database.harga_repository import (
     ubah_sumber_daya,
 )
 from database.kewajaran_harga import peta_temuan, periksa_harga
+from database.koreksi_hspk import SUMBER_BESI, SUMBER_KOREKSI
 from gui import tema
 from gui.kewajaran_dialog import KewajaranDialog
 
@@ -78,6 +79,10 @@ def _status(sd: dict):
         return "Placeholder", "peringatan"
     if sd.get("sumber") == "Proxy HSPK":
         return "Proxy HSPK", "peringatan"
+    if sd.get("sumber") == SUMBER_KOREKSI:  # harga tidak wajar di HSPK, diganti rekomendasi tinjauan + eskalasi
+        return "HSPK dikoreksi", "info"
+    if sd.get("sumber") == SUMBER_BESI:  # baja tulangan per diameter dari daftar harga besi beton
+        return "Harga besi", "info"
     return "HSPK", "sukses"
 
 
