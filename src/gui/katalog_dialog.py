@@ -156,7 +156,14 @@ class KatalogDialog(QDialog):
         selesai.clicked.connect(self.accept)
         tombol.addWidget(selesai)
         lay.addLayout(tombol)
+        # dialog tetap terbuka setelah item ditambahkan, jadi punya toast sendiri (tema.toast mencari toast di
+        # jendela tempat widget berada; jendela utama tertutup dialog modal ini)
+        self.toast = tema.Toast(self)
         self._isi()
+
+    def jarak_bawah_toast(self) -> int:
+        """Toast tampil di atas keterangan status ("Ditambahkan: ..."), bukan menutupinya (dipakai tema.Toast)."""
+        return self.height() - self.label_status.geometry().top() + 8
 
     # ---------------------------------------------------------------- tabel
 
@@ -240,6 +247,7 @@ class KatalogDialog(QDialog):
             self.label_galat.show()
             return
         self.ditambah.append(hid)
+        self.label_galat.hide()  # galat dari percobaan sebelumnya sudah tidak berlaku
         self.edit_catatan.clear()
         uraian = AHSP[self._terpilih][1]
         self.label_status.setText(f"Ditambahkan: {kode_dasar(self._terpilih)} {uraian[:70]}." + self._teks_ditambah())

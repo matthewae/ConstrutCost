@@ -137,14 +137,24 @@ def daftar_tipe(proyek_id: int) -> list:
     return hasil
 
 
+def _sama(a: Penulangan, b: Penulangan) -> bool:
+    return all(abs(float(getattr(a, k)) - float(getattr(b, k))) < 1e-9 for k in _KOLOM_KONFIG)
+
+
 def ubah_tipe(tipe_id: int, p: Penulangan) -> None:
-    """Simpan konfigurasi tulangan baru (validasi dulu). Hitung ulang dilakukan pemanggil."""
+    """Simpan konfigurasi tulangan baru (validasi dulu). Hitung ulang dilakukan pemanggil.
+    Tipe ditandai Diubah hanya bila konfigurasinya berbeda dari konfigurasi bawaan tipe tersebut, sehingga
+    menyimpan tanpa perubahan (atau mengisi kembali nilai bawaan) tidak membuat tipe dianggap diubah."""
     validasi(p)
     conn = _connect()
     try:
+        r = conn.execute("SELECT * FROM tipe_penulangan WHERE id = ?", (tipe_id,)).fetchone()
+        if r is None:
+            raise PenulanganTidakValid("Tipe penulangan tidak ditemukan.")
+        diubah = 0 if _sama(p, _bawaan_tipe(r)) else 1
         conn.execute(
-            f"UPDATE tipe_penulangan SET {', '.join(f'{k} = ?' for k in _KOLOM_KONFIG)}, diubah = 1 WHERE id = ?",
-            (*[getattr(p, k) for k in _KOLOM_KONFIG], tipe_id),
+            f"UPDATE tipe_penulangan SET {', '.join(f'{k} = ?' for k in _KOLOM_KONFIG)}, diubah = ? WHERE id = ?",
+            (*[getattr(p, k) for k in _KOLOM_KONFIG], diubah, tipe_id),
         )
         conn.commit()
         _catat_tipe(conn, tipe_id, f"diubah menjadi {p.ringkas()}")
@@ -159,14 +169,19 @@ def _catat_tipe(conn, tipe_id: int, pesan: str) -> None:
         catat("penulangan", f"Tipe {label} {pesan}", r["proyek_id"])
 
 
+def _bawaan_tipe(r) -> Penulangan:
+    """Konfigurasi bawaan untuk satu baris tipe_penulangan (sama dengan tombol Kembalikan Bawaan)."""
+    b = r["b_cm"] / 100 if r["kelompok"] in LINIER else None
+    return bawaan(r["kelompok"], b, r["h_cm"] / 100)
+
+
 def kembalikan_tipe_bawaan(tipe_id: int) -> Penulangan:
     conn = _connect()
     try:
         r = conn.execute("SELECT * FROM tipe_penulangan WHERE id = ?", (tipe_id,)).fetchone()
         if r is None:
             raise PenulanganTidakValid("Tipe penulangan tidak ditemukan.")
-        b = r["b_cm"] / 100 if r["kelompok"] in LINIER else None
-        p = bawaan(r["kelompok"], b, r["h_cm"] / 100)
+        p = _bawaan_tipe(r)
         conn.execute(
             f"UPDATE tipe_penulangan SET {', '.join(f'{k} = ?' for k in _KOLOM_KONFIG)}, diubah = 0 WHERE id = ?",
             (*[getattr(p, k) for k in _KOLOM_KONFIG], tipe_id),

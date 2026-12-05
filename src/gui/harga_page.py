@@ -363,26 +363,36 @@ class TabHargaDasar(QWidget):
         self.tabel.setUpdatesEnabled(True)
         self.tabel.blockSignals(False)
         self.label_jumlah.setText(f"{len(baris):,} dari {len(self._semua):,}".replace(",", "."))
-        if pilih is not None:
-            self.pilih(pilih)
-        else:
+        # Pilihan sebelumnya dipertahankan bila masih lolos saringan. Bila tersaring keluar, saringan pengguna
+        # (kata kunci, jenis, centang) dibiarkan apa adanya dan panel editor dikosongkan.
+        if pilih is None or not self._pilih_baris(pilih):
+            self.tabel.clearSelection()
             self.editor.kosongkan()
 
-    def pilih(self, sumber_daya_id):
+    def _pilih_baris(self, sumber_daya_id) -> bool:
         for i in range(self.tabel.rowCount()):
             if self.tabel.item(i, 0).data(Qt.UserRole) == sumber_daya_id:
                 self.tabel.selectRow(i)
                 self.tabel.scrollToItem(self.tabel.item(i, 0))
                 self._pilih_berubah()
-                return
-        # tersembunyi oleh filter -> bersihkan filter lalu coba lagi sekali
+                return True
+        return False
+
+    def pilih(self, sumber_daya_id):
+        """Pilih satu harga dasar (mis. dari panel analisa). Bila tersembunyi oleh saringan, saringan dibersihkan."""
+        if self._pilih_baris(sumber_daya_id):
+            return
         if self.kolom_cari.text() or self.combo_jenis.currentIndex() or self.cek_dipakai.isChecked():
-            self.kolom_cari.blockSignals(True)
+            for w in (self.kolom_cari, self.combo_jenis, self.cek_dipakai):
+                w.blockSignals(True)
+            self._tunda_cari.stop()
             self.kolom_cari.clear()
-            self.kolom_cari.blockSignals(False)
             self.combo_jenis.setCurrentIndex(0)
             self.cek_dipakai.setChecked(False)
-            self.pilih(sumber_daya_id)
+            for w in (self.kolom_cari, self.combo_jenis, self.cek_dipakai):
+                w.blockSignals(False)
+            self._isi_tabel()
+            self._pilih_baris(sumber_daya_id)
 
     def _pilih_berubah(self):
         sid = self._id_terpilih()
@@ -731,6 +741,9 @@ class TabAnalisa(QWidget):
             and (not kata or kata in f"{p['kode_ahsp']} {p['nama_pekerjaan']}".lower())
         ]
         self.tabel.blockSignals(True)
+        # Sinyal pilihan dimatikan selama tabel diisi ulang, jadi baris yang tetap tersorot pada nomor baris lama
+        # bisa berisi pekerjaan lain. Pilihan dikosongkan dulu, lalu dipulihkan dan panel disegarkan di bawah.
+        self.tabel.clearSelection()
         self.tabel.setSortingEnabled(False)  # KF-16
         self.tabel.setRowCount(len(baris))
         for i, p in enumerate(baris):
@@ -746,15 +759,21 @@ class TabAnalisa(QWidget):
         self.tabel.blockSignals(False)
         self.label_jumlah.setText(f"{len(baris)} pekerjaan")
         if self._pekerjaan:
+            self.tabel.blockSignals(True)
             self.pilih(self._pekerjaan["id"], gulir=False)
+            self.tabel.blockSignals(False)
+        # panel analisa selalu mengikuti baris yang tersorot (komponen & harga dibaca ulang dari basis data);
+        # pekerjaan yang tersaring keluar tidak lagi ditampilkan
+        self._tampilkan_analisa()
 
-    def pilih(self, pekerjaan_id, gulir=True):
+    def pilih(self, pekerjaan_id, gulir=True) -> bool:
         for i in range(self.tabel.rowCount()):
             if self.tabel.item(i, 0).data(Qt.UserRole) == pekerjaan_id:
                 self.tabel.selectRow(i)
                 if gulir:
                     self.tabel.scrollToItem(self.tabel.item(i, 0))
-                return
+                return True
+        return False
 
     def _tampilkan_analisa(self):
         r = self.tabel.currentRow()
@@ -980,6 +999,7 @@ class TambahKomponenDialog(_DialogDasar):
         self.form.addRow(tema.label("Koefisien", "formLabel"), baris_koef)
         self.combo_tipe.currentIndexChanged.connect(lambda _: self._isi_sd())
         self.combo_sd.currentIndexChanged.connect(self._perbarui_satuan)
+        self.combo_sd.editTextChanged.connect(self._perbarui_satuan)
         self.btn_ok.setText("Tambahkan")
         self._isi_sd()
 
@@ -996,8 +1016,14 @@ class TambahKomponenDialog(_DialogDasar):
             self.combo_sd.addItem(f"Belum ada {LABEL_TIPE[tipe].lower()} — klik Baru...", None)
         self._perbarui_satuan()
 
+    def _sd_terpilih(self):
+        """Data item yang benar-benar tertulis di isian Item. Isian dapat diketik; teks yang tidak sama dengan item
+        mana pun di daftar tidak boleh diam-diam memakai item yang terakhir terpilih."""
+        i = self.combo_sd.findText(self.combo_sd.currentText().strip())
+        return self.combo_sd.itemData(i) if i >= 0 else None
+
     def _perbarui_satuan(self, *_):
-        data = self.combo_sd.currentData()
+        data = self._sd_terpilih()
         self.label_satuan.setText(f"{data[1]} / {self.pekerjaan['satuan']}" if data else "")
 
     def _baru(self):
@@ -1006,7 +1032,7 @@ class TambahKomponenDialog(_DialogDasar):
             self._isi_sd(pilih_id=dlg.sumber_daya_id)
 
     def _ok(self):
-        data = self.combo_sd.currentData()
+        data = self._sd_terpilih()
         if not data:
             self.galat("Pilih bahan / upah / alat terlebih dahulu.")
             return

@@ -90,8 +90,9 @@ def _kotak_galat(parent, judul: str, pesan: str, saran: str, rincian: str) -> QM
         kotak.setInformativeText(saran)
     kotak.setDetailedText(rincian)
     kotak.addButton("Tutup", QMessageBox.AcceptRole)
-    # Lebar teks & tombol "Tampilkan Rincian" dihitung Qt tanpa padding tema, jadi bisa terpotong.
-    kotak.setStyleSheet("QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel { min-width: 400px; }")
+    # Lebar tombol "Tampilkan Rincian" dihitung Qt tanpa padding tema, jadi kotak dilebarkan lewat baris tombol.
+    # (Bukan min-width pada label: itu memotong pesan yang lebih panjang dari min-width.)
+    kotak.setStyleSheet("QDialogButtonBox { min-width: 480px; }")
     for b in kotak.buttons():
         if kotak.buttonRole(b) == QMessageBox.ActionRole:
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(TERJEMAHAN["Hide Details..."]) + 56)

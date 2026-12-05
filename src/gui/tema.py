@@ -594,8 +594,11 @@ QWidget#isiPanel {{ background: transparent; }}
 
 /* ---------- dialog ---------- */
 QMessageBox {{ background-color: {c['permukaan']}; }}
-QMessageBox QLabel#qt_msgbox_label {{ font-size: 14px; font-weight: 700; color: {c['teks_kuat']}; min-width: 340px; }}
-QMessageBox QLabel#qt_msgbox_informativelabel {{ color: {c['teks_redup']}; min-width: 340px; }}
+QMessageBox QLabel#qt_msgbox_label {{ font-size: 14px; font-weight: 700; color: {c['teks_kuat']}; }}
+QMessageBox QLabel#qt_msgbox_informativelabel {{ color: {c['teks_redup']}; }}
+/* Lebar minimum kotak pesan lewat baris tombol, bukan lewat label: min-width pada label menggantikan lebar minimum
+   alaminya (= panjang teks), sehingga kalimat yang lebih panjang dari min-width terpotong tanpa pindah baris. */
+QMessageBox QDialogButtonBox {{ min-width: 420px; }}
 QMessageBox QPushButton {{ background-color: {c['permukaan_3']}; border: 1px solid {c['garis_kuat']}; min-width: 90px; padding: 8px 16px; }}
 QMessageBox QTextEdit {{ background-color: {c['latar']}; border: 1px solid {c['garis']}; border-radius: 8px;
     font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace; font-size: 11px; }}
@@ -1180,11 +1183,15 @@ class Toast(QFrame):
         self._timer.start(2600)
 
     def posisikan(self):
-        """Tengah-bawah area konten (di sebelah kanan sidebar), di atas baris tombol aksi."""
+        """Tengah-bawah area konten (di sebelah kanan sidebar), di atas baris tombol aksi.
+
+        Induk dapat menentukan jarak dari tepi bawah lewat metode jarak_bawah_toast() (mis. dialog yang memiliki
+        keterangan status di atas tombolnya, agar keterangan itu tidak tertutup)."""
         induk = self.parentWidget()
         kiri = getattr(induk, "lebar_sidebar", 0)
         x = kiri + (induk.width() - kiri - self.width()) // 2
-        self.move(x, induk.height() - self.height() - 72)
+        jarak = getattr(induk, "jarak_bawah_toast", None)
+        self.move(x, induk.height() - self.height() - (jarak() if callable(jarak) else 72))
 
     def _sembunyi(self):
         self._anim.stop()
