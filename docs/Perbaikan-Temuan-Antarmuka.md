@@ -1,0 +1,18 @@
+# Perbaikan Temuan Pengujian Antarmuka (BAB IV subbab 4.2)
+
+Pengujian antarmuka putaran pertama (412 kasus pada 24 antarmuka: setiap tombol, aksi menu, pintasan papan ketik,
+kotak pesan, dan toast) menemukan 25 kasus tidak sesuai yang berasal dari 6 cacat. Semuanya sudah diperbaiki dan
+dilindungi `tests/test_temuan_antarmuka.py` (15 tes). Pada putaran kedua seluruh kasus dijalankan ulang dengan
+salinan baru folder data dan semuanya sesuai.
+
+| Temuan | Akar masalah | Perbaikan |
+|---|---|---|
+| Teks pertanyaan/pesan kotak konfirmasi, peringatan, dan informasi yang panjang terpotong di tepi kanan (Hapus Proyek, Hitung Ulang dari IFC, Export Berhasil, Model 3D, Sertakan File IFC?, CostStruct Sudah Terbuka, dll.). | `min-width: 340px` pada `QLabel#qt_msgbox_label` di stylesheet tema (400 px pada kotak galat) menggantikan lebar minimum alami label. Qt (`QMessageBoxPrivate::updateSize`) hanya mengaktifkan pindah baris bila lebar minimum tata letak melebihi batas lunak (min(lebar layar / 2, 500 px)), sehingga label tetap selebar 340 px tanpa pindah baris. Pada layar 800 px (offscreen bawaan) batas lunaknya 400 px sehingga cacat ini tidak terlihat. | Lebar minimum kotak pesan dipindah ke baris tombol: `QMessageBox QDialogButtonBox { min-width: 420px; }` (tema) dan `QDialogButtonBox { min-width: 480px; }` (kotak galat, `galat._kotak_galat`). Kotak pendek tetap lapang (≥ 460 px), teks panjang pindah baris. |
+| Tambah Pekerjaan dari Katalog HSPK: setelah item ditambahkan, toast tidak muncul dan pesan galat percobaan sebelumnya tetap tampil. | `tema.toast()` mencari toast di jendela widget; dialog modal ini tidak punya toast. `label_galat` tidak disembunyikan setelah berhasil. | Dialog memiliki `tema.Toast` sendiri dan menyembunyikan `label_galat` setelah item ditambahkan. Toast diletakkan di atas keterangan status (`jarak_bawah_toast()`, didukung `Toast.posisikan`). |
+| Tipe Penulangan: Simpan tanpa perubahan tetap menandai tipe "Diubah". | `ubah_tipe` selalu menulis `diubah = 1`. | `diubah` = 0 bila konfigurasi sama dengan bawaan tipe tersebut (`_bawaan_tipe`), 1 bila berbeda. |
+| Harga Satuan › Harga Dasar: mengetik kata kunci saat sebuah baris terpilih mengosongkan kata kunci dan menghapus centang "Hanya yang dipakai pekerjaan". | Pengisian ulang tabel memanggil `pilih(sid)` untuk baris terpilih; bila baris itu tersaring, `pilih` menghapus penyaring. | `_isi_tabel` memakai `_pilih_baris(sid)` yang tidak menyentuh penyaring; bila baris tidak tampil, pilihan dan editor dikosongkan. Hanya `pilih()` dari luar (mis. dialog Harga yang Perlu Diperiksa) yang menghapus penyaring, sekali, dengan sinyal diblokir. |
+| Harga Satuan › Analisa Pekerjaan: panel analisa tidak mengikuti baris setelah pencarian dan tidak diperbarui setelah komponen ditambah/dihapus. | Tabel diisi ulang dengan sinyal diblokir sehingga perubahan baris terpilih tidak memanggil `_tampilkan_analisa`. | Seleksi dikosongkan sebelum diisi ulang, pekerjaan sebelumnya dipilih lagi bila masih tampil, lalu `_tampilkan_analisa()` selalu dipanggil di akhir `_isi_tabel`. |
+| Tambah Komponen: nama item yang diketik tetapi tidak ada di daftar tidak ditolak; item lain yang masih terpilih ikut ditambahkan. | Pilihan dibaca dari `currentData()`, yang tetap menunjuk item terakhir walau teks isian sudah diganti. | `_sd_terpilih()` mencocokkan teks isian dengan daftar (`findText`); bila tidak ada, satuan dikosongkan dan "Tambahkan" menampilkan "Pilih bahan / upah / alat terlebih dahulu." |
+
+Uji kotak pesan dijalankan di subproses dengan layar offscreen 1920 × 1080
+(`QT_QPA_PLATFORM=offscreen:configfile=layar.json`), karena layar offscreen bawaan (800 px) menyembunyikan cacat ini.
